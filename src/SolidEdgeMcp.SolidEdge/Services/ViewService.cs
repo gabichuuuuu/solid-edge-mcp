@@ -294,9 +294,7 @@ public static partial class ViewService
         string file;
         if (string.IsNullOrWhiteSpace(savePath))
         {
-            string folder = CapturesFolder(context);
-            Directory.CreateDirectory(folder);
-            file = Path.Combine(folder, $"capture-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            file = ScratchImage(context, $"capture-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
         }
         else
         {
@@ -355,9 +353,7 @@ public static partial class ViewService
     {
         const int sampleWidth = 160;
         int sampleHeight = Math.Max(16, (int)Math.Round(sampleWidth * (double)height / width));
-        string folder = CapturesFolder(context);
-        Directory.CreateDirectory(folder);
-        string file = Path.Combine(folder, $"samples-{Guid.NewGuid():N}.bmp");
+        string file = ScratchImage(context, $"samples-{Guid.NewGuid():N}.bmp");
         try
         {
             Save(target, file, sampleWidth, sampleHeight, fit: false);
@@ -369,12 +365,12 @@ public static partial class ViewService
         }
     }
 
-    /// <summary>
-    /// Captures folder in the exchange folder. Solid Edge writes the images, so it gets the physical path: when a
-    /// packaged client (Claude Desktop) starts the server, %LocalAppData% is redirected for the server but not for
-    /// Solid Edge, and an image written to the unresolved path is not where the server reads it (BMP fails with E_FAIL).
-    /// </summary>
-    private static string CapturesFolder(SeContext context) => Path.Combine(context.Paths.ExchangeFolder, "captures");
+    /// <summary>A new path for an image that Solid Edge writes and the server reads, so it lives in the exchange folder.</summary>
+    private static string ScratchImage(SeContext context, string fileName)
+    {
+        DirectoryInfo captures = Directory.CreateDirectory(Path.Combine(context.Paths.ExchangeFolder, "captures"));
+        return Path.Combine(captures.FullName, fileName);
+    }
 
     private static void Save(object target, string file, int width, int height, bool fit)
     {
