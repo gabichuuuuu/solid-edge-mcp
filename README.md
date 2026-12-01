@@ -302,11 +302,6 @@ The current version covers the base program and the programs installed with Soli
 automation allows ([what it cannot do](docs/LIMITATIONS.md)). The project has a single maintainer:
 fixes go to `main` and to the next release. Change history in [CHANGELOG.md](CHANGELOG.md).
 
-## Acknowledgements
-
-Thanks to [@AReq401](https://github.com/AReq401) for the first outside contribution: the report and the fix for where
-view captures are written when a packaged client such as Claude Desktop starts the server (1.0.1).
-
 ## License
 
 Copyright (c) 2026 Gabriel Spoleto Couto.
