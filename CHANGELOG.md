@@ -6,6 +6,11 @@ Relevant changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A license notice: the server writes to its log at start-up, and `se_server_info` returns in `license`, that use in
+  or for a business needs a commercial license.
+
 ### Changed
 
 - Internal: one routine gives the path of the images that Solid Edge writes for `se_view capture` in the exchange

@@ -14,12 +14,13 @@ namespace SolidEdgeMcp.Server.Tools;
 public sealed class ServerTools(ToolRunner runner, ServerPolicy policy, PathGuard guard, AppPaths paths)
 {
     [McpServerTool(Name = "se_server_info", Title = "Server information", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Server version, allowed folders for files, work folder, limits, configuration warnings and the Solid Edge installation (version, folders, language, Parasolid version). Does not need Solid Edge running.")]
+    [Description("Server version, license, allowed folders for files, work folder, limits, configuration warnings and the Solid Edge installation (version, folders, language, Parasolid version). Does not need Solid Edge running.")]
     public Task<CallToolResult> ServerInfo() =>
         runner.RunLocalAsync("se_server_info", "info", () => Task.FromResult<object?>(new
         {
             server = "solid-edge-mcp",
             version = Program.Version,
+            license = Program.LicenseNotice,
             policyFile = policy.SourceFile,
             allowedFolders = guard.AllowedRoots,
             workFolder = guard.WorkFolder,

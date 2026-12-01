@@ -69,6 +69,7 @@ public static class Program
         PathGuard guard = host.Services.GetRequiredService<PathGuard>();
         logger.LogInformation("solid-edge-mcp {Version} starting. Policy: {Policy}. Allowed roots: {Roots}",
             Version, policy.SourceFile ?? "(defaults)", string.Join("; ", guard.AllowedRoots));
+        logger.LogInformation("License: {License}", LicenseNotice);
         foreach (string message in interopMessages)
         {
             logger.LogInformation("Interop: {Message}", message);
@@ -256,6 +257,10 @@ public static class Program
         options.Converters.Insert(0, new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
         return options;
     }
+
+    /// <summary>Shown at start-up and by se_server_info, so that a business knows it needs a commercial license.</summary>
+    public const string LicenseNotice =
+        "PolyForm Noncommercial License 1.0.0: free for noncommercial use. Use in or for a business needs a commercial license: https://github.com/gabichuuuuu/solid-edge-mcp#license";
 
     private const string ServerInstructions = """
         Works in Solid Edge on this computer through its COM API at the person's request; the person stays in control and reviews the results.
