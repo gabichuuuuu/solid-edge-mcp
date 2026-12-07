@@ -34,8 +34,9 @@ public sealed class ToolRegistrationTests
     [Fact]
     public void Tool_descriptions_and_instructions_fit_the_client_limit()
     {
-        // Claude Code truncates each tool description and the server instructions at 2,048 characters by default.
+        // Claude Code truncates each tool description at 2,048 characters and the server instructions at 4,096.
         const int limit = 2048;
+        const int instructionsLimit = 4096;
         var services = new ServiceCollection();
         services.AddLogging();
         string root = Path.Combine(Path.GetTempPath(), "SolidEdgeMcpTests", Guid.NewGuid().ToString("N"));
@@ -47,7 +48,7 @@ public sealed class ToolRegistrationTests
             .Select(t => $"{t.ProtocolTool.Name} ({t.ProtocolTool.Description!.Length})")];
         Assert.True(tooLong.Length == 0, "Descriptions over the limit: " + string.Join(", ", tooLong));
         string? instructions = provider.GetRequiredService<IOptions<McpServerOptions>>().Value.ServerInstructions;
-        Assert.InRange(instructions?.Length ?? 0, 1, limit);
+        Assert.InRange(instructions?.Length ?? 0, 1, instructionsLimit);
     }
 
     [Fact]
@@ -153,6 +154,14 @@ public sealed class ToolRegistrationTests
     [InlineData("se_drawing_view", """{"action":"broken_out","view":"drawing_view:2","points":[35,15,20, 65,15,20, 65,45,20],"depth":"deep"}""", "'depth'")]
     [InlineData("se_sheet_content", """{"action":"table","columns":"REV"}""", "'columns'")]
     [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","row":"one","column":1,"text":"A"}""", "'row'")]
+    [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","cells":[{"column":1,"text":"A"}]}""", "'cells[0]' requires 'row'")]
+    [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","cells":[{"row":1,"column":"two","text":"A"}]}""", "'cells[0].column' must be")]
+    [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","cells":[null]}""", "cells")]
+    [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","row":1,"column":1,"text":"A","detail":"all"}""", "'detail' must be one of:")]
+    [InlineData("se_sheet_content", """{"action":"hide_rows","table":"table:3","numbers":["2"]}""", "'numbers[0]'")]
+    [InlineData("se_sheet_content", """{"action":"hide_rows","table":"table:3","numbers":[2],"hidden":"yes"}""", "'hidden'")]
+    [InlineData("se_sheet_content", """{"action":"delete_rows","table":"table:3","numbers":2}""", "'numbers'")]
+    [InlineData("se_sheet_content", """{"action":"column","table":"parts_list:3","column":1,"propertyText":5}""", "'propertyText'")]
     [InlineData("se_drawing", """{"action":"dimension","view":"drawing_view:2","kind":"symmetrical_diameter","points":[0,0,0, 0,0,20]}""", "'kind' must be one of:")]
     [InlineData("se_drawing", """{"action":"dimension","view":"drawing_view:2","kind":"angular_coordinate","measure":"anticlockwise","points":[0,0,0, 1,0,0, 0,1,0]}""", "'measure' must be one of:")]
     [InlineData("se_annotation", """{"action":"bolt_hole_circle","view":"drawing_view:2","points":[0,0,0, 1,0,0, 0,1,0]}""", "'action' must be one of:")]
@@ -197,6 +206,10 @@ public sealed class ToolRegistrationTests
     [InlineData("se_styles", """{"action":"list","type":"color"}""", "'type' must be one of:")]
     [InlineData("se_view", """{"action":"background","kind":"environment"}""", "'kind' must be one of:")]
     [InlineData("se_view", """{"action":"background","kind":"gradient","colors":["#000000"],"gradient":"radial"}""", "'gradient' must be one of:")]
+    [InlineData("se_drawing_view", """{"action":"display","view":"drawing_view:2","detail":"everything"}""", "'detail' must be one of:")]
+    [InlineData("se_drawing_view", """{"action":"display","views":"drawing_view:2"}""", "'views' must be array")]
+    [InlineData("se_drawing_view", """{"action":"display","view":"drawing_view:2","properties":"ScaleFactor"}""", "'properties' must be array")]
+    [InlineData("se_drawing_view", """{"action":"set_display","views":"drawing_view:2","property":"Shading","value":true}""", "'views' must be array")]
     [InlineData("se_drawing_view", """{"action":"add_break","view":"drawing_view:2","direction":"diagonal","from":120,"to":160}""", "'direction' must be one of:")]
     [InlineData("se_drawing_view", """{"action":"add_break","view":"drawing_view:2","direction":"vertical","from":120,"to":160,"shape":"zigzag"}""", "'shape' must be one of:")]
     [InlineData("se_documents", """{"action":"import","path":"C:\\x\\a.stp","kind":"surface"}""", "'kind' must be one of:")]
@@ -245,6 +258,12 @@ public sealed class ToolRegistrationTests
     [InlineData("se_dimension", """{"action":"alignment_set","maintain":"yes"}""", "'maintain'")]
     [InlineData("se_dimension", """{"action":"track"}""", "'action' must be one of:")]
     [InlineData("se_dimension", """{"action":"arrange","pitch":"wide"}""", "'pitch'")]
+    [InlineData("se_dimension", """{"action":"place","dimensions":"dimension:3","trackDistances":[10]}""", "'dimensions'")]
+    [InlineData("se_dimension", """{"action":"place","dimensions":["dimension:3"],"trackDistances":"wide"}""", "'trackDistances'")]
+    [InlineData("se_dimension", """{"action":"place","dimensions":["dimension:3"],"textOffsets":[1,"2"]}""", "textOffsets")]
+    [InlineData("se_dimension", """{"action":"delete","dimensions":"dimension:3"}""", "'dimensions'")]
+    [InlineData("se_properties", """{"action":"set","values":["Title"]}""", "'values'")]
+    [InlineData("se_properties", """{"action":"set","values":"Title=A"}""", "'values'")]
     [InlineData("se_bom", """{"structure":"tree"}""", "'structure' must be one of:")]
     [InlineData("se_bom", """{"structure":"flat","overwrite":"yes"}""", "'overwrite'")]
     [InlineData("se_assembly_config", """{"action":"explode","orientation":"isometric"}""", "'orientation' must be one of:")]
@@ -264,6 +283,12 @@ public sealed class ToolRegistrationTests
     [InlineData("se_assembly_pattern", """{"action":"clone","occurrences":["occurrence:2"],"faces":["face:5"],"relations":"mate"}""", "'relations' must be one of:")]
     [InlineData("se_assembly", """{"action":"replace","occurrence":"occurrence:2","path":"C:\\x\\b.par","source":"duplicate"}""", "'source' must be one of:")]
     [InlineData("se_assembly", """{"action":"insert","path":"C:\\x\\a.par","create":"true"}""", "'create'")]
+    [InlineData("se_assembly", """{"action":"move","occurrence":"occurrence:2","matrix":"identity"}""", "'matrix'")]
+    [InlineData("se_assembly", """{"action":"move","placements":[{"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}""", "'placements[0]' requires 'occurrence'")]
+    [InlineData("se_assembly", """{"action":"move","placements":[{"occurrence":"occurrence:2","origin":[0,"a",0]}]}""", "'placements[0].origin[1]' must be number")]
+    [InlineData("se_assembly", """{"action":"move","placements":[null]}""", "placements")]
+    [InlineData("se_assembly", """{"action":"delete","allSuppressed":"yes"}""", "'allSuppressed'")]
+    [InlineData("se_assembly", """{"action":"list","matrices":"yes"}""", "'matrices'")]
     [InlineData("se_drawing", """{"action":"tolerance_table","view":"drawing_view:2","position":"top"}""", "'position'")]
     [InlineData("se_drawing", """{"action":"hole_table","view":"drawing_view:2","points":"corner"}""", "'points'")]
     [InlineData("se_drawing", """{"action":"cutting_plane","view":"drawing_view:2","line":[0,30,10, 100,30,10],"flip":"yes"}""", "'flip'")]
@@ -306,6 +331,13 @@ public sealed class ToolRegistrationTests
     [InlineData("se_export", """{"path":"C:\\x\\b.x_t","bodies":"body:2"}""", "'bodies'")]
     [InlineData("se_export", """{"path":"C:\\x","files":"C:\\parts","format":"step"}""", "'files'")]
     [InlineData("se_documents", """{"action":"thumbnails","path":"C:\\x\\a.par"}""", "'action' must be one of:")]
+    [InlineData("se_com_batch", """{"stopOnError":false}""", "requires 'steps'")]
+    [InlineData("se_com_batch", """{"steps":{"op":"get","target":"app","member":"Version"}}""", "'steps' must be array")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"read","target":"app","member":"Version"}]}""", "'steps[0].op' must be one of: get, set, invoke, items")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"get","member":"Version"}]}""", "'steps[0]' requires 'target'")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"get","target":"app","member":"Version","shape":1}]}""", "has no field 'shape'")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"items","target":"app","limit":"all"}]}""", "'steps[0].limit' must be integer")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"get","target":"app","member":"Version"}],"stopOnError":"no"}""", "'stopOnError'")]
     public void Invalid_arguments_get_an_actionable_message(string toolName, string json, string expected)
     {
         using ServiceProvider provider = BuildProvider();
@@ -370,6 +402,10 @@ public sealed class ToolRegistrationTests
     [InlineData("se_documents", """{"action":"list","document":null}""")]
     [InlineData("se_documents", """{"action":"import","path":"C:\\x\\a.stp","kind":"part","template":"C:\\x\\iso.par"}""")]
     [InlineData("se_drawing_view", """{"action":"set_display","view":"drawing_view:2","property":"ShowHiddenEdges","value":true,"member":"1"}""")]
+    [InlineData("se_drawing_view", """{"action":"display","view":"drawing_view:2"}""")]
+    [InlineData("se_drawing_view", """{"action":"display","views":["drawing_view:2","drawing_view:3"],"properties":["ScaleFactor","StyleName"],"detail":"summary"}""")]
+    [InlineData("se_drawing_view", """{"action":"display","view":"drawing_view:2","detail":"full"}""")]
+    [InlineData("se_drawing_view", """{"action":"set_display","views":["drawing_view:2","drawing_view:3"],"property":"Shading","value":true}""")]
     [InlineData("se_drawing_view", """{"action":"add_break","view":"drawing_view:2","direction":"horizontal","from":120,"to":160,"shape":"short_curved_break","gap":5}""")]
     [InlineData("se_drawing_view", """{"action":"set_broken","view":"drawing_view:2","broken":false}""")]
     [InlineData("se_drawing_view", """{"action":"to2d","view":"drawing_view:2"}""")]
@@ -714,6 +750,10 @@ public sealed class ToolRegistrationTests
     [InlineData("se_sheet_content", """{"action":"table","columns":["REV","DESCRIPTION"],"rows":["A|First issue"],"widths":[15,80],"position":[20,280]}""")]
     [InlineData("se_sheet_content", """{"action":"cell","table":"table:3","row":1,"column":2,"text":"Revised"}""")]
     [InlineData("se_sheet_content", """{"action":"rows","table":"table:3","rows":["B|Holes added"]}""")]
+    [InlineData("se_sheet_content", """{"action":"cell","table":"parts_list:3","cells":[{"row":1,"column":2,"text":"A"},{"row":2,"column":1,"restore":true}],"detail":"full"}""")]
+    [InlineData("se_sheet_content", """{"action":"hide_rows","table":"parts_list:3","numbers":[1,2],"hidden":false}""")]
+    [InlineData("se_sheet_content", """{"action":"delete_rows","table":"table:3","numbers":[2,5],"detail":"summary"}""")]
+    [InlineData("se_sheet_content", """{"action":"column","table":"parts_list:3","column":2,"propertyText":"%{File Name|G}"}""")]
     [InlineData("se_sheet_content", """{"action":"image","path":"C:\\Work\\logo.png","position":[300,20],"width":40,"link":true}""")]
     [InlineData("se_sheet_content", """{"action":"delete","item":"image:4"}""")]
     [InlineData("se_sheet_content", """{"action":"frame","position":[40,40],"width":80,"height":50,"style":"Logo"}""")]
@@ -815,6 +855,11 @@ public sealed class ToolRegistrationTests
     [InlineData("se_sheet_content", """{"action":"connector","points":[30,200,80,250],"type":"gap","sheet":"Sheet1"}""")]
     [InlineData("se_sheet_content", """{"action":"connector","points":[149,51,201,99],"type":"step","targets":["line2d:3","line2d:4"]}""")]
     [InlineData("se_dimension", """{"action":"alignment_set","document":"doc:3","maintain":false}""")]
+    [InlineData("se_dimension", """{"action":"place","dimensions":["dimension:3","dimension:4"],"trackDistances":[12,-12],"textOffsets":[0,2]}""")]
+    [InlineData("se_dimension", """{"action":"place","dimension":"dimension:3","trackDistances":[9.5]}""")]
+    [InlineData("se_dimension", """{"action":"delete","dimensions":["dimension:3","dimension:4"]}""")]
+    [InlineData("se_properties", """{"action":"set","values":{"Document Number":"A-108","Revision":"B","Pieces":4,"Released":true}}""")]
+    [InlineData("se_properties", """{"action":"set","set":"Custom","values":{"Supplier":"ACME"},"document":"doc:2"}""")]
     [InlineData("se_variables", """{"action":"goal_seek","name":"Volume","change":"Width","value":250000,"timeLimit":5,"iterations":50}""")]
     [InlineData("se_variables", """{"action":"adjustable","names":["Width","Height"],"notes":["Plate width",""]}""")]
     [InlineData("se_variables", """{"action":"adjustable","names":[]}""")]
@@ -830,6 +875,13 @@ public sealed class ToolRegistrationTests
     [InlineData("se_assembly", """{"action":"insert","path":"C:\\x\\adj.par","adjustable":true}""")]
     [InlineData("se_assembly", """{"action":"replace","occurrence":"occurrence:2","path":"C:\\x\\b.par","source":"copy","all":true}""")]
     [InlineData("se_assembly", """{"action":"adjustable","occurrence":"occurrence:2"}""")]
+    [InlineData("se_assembly", """{"action":"move","occurrence":"occurrence:2","matrix":[0,1,0,0,-1,0,0,0,0,0,1,0,200,50,0,1]}""")]
+    [InlineData("se_assembly", """{"action":"move","placements":[{"occurrence":"occurrence:2","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},{"occurrence":"occurrence:3","origin":[10,0,0],"angles":[0,0,90]}]}""")]
+    [InlineData("se_assembly", """{"action":"delete","allSuppressed":true,"document":"doc:2"}""")]
+    [InlineData("se_assembly", """{"action":"delete","occurrence":"suppressed:7"}""")]
+    [InlineData("se_assembly", """{"action":"list","recursive":true,"matrices":true,"offset":20,"limit":10}""")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"get","target":"active_document","member":"Models","id":"m"},{"op":"invoke","target":"$m","method":"Item","arguments":[1]}]}""")]
+    [InlineData("se_com_batch", """{"steps":[{"op":"set","target":"app","member":"Visible","value":true},{"op":"items","target":"app","member":"Documents","offset":0,"limit":5}],"stopOnError":false}""")]
     [InlineData("se_assembly", """{"action":"save_model","occurrence":"occurrence:2","path":"C:\\x\\m.par","overwrite":true}""")]
     public void Valid_arguments_pass(string toolName, string json)
     {

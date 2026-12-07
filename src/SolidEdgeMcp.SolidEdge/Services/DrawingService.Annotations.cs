@@ -70,18 +70,42 @@ public static partial class DrawingService
         DraftDocument draft = DraftFor(context, documentHandle, sheetRef);
         Sheet sheet = ResolveSheet(context, draft, sheetRef);
         var rows = new List<object>();
-        foreach ((string name, object item) in AnnotationsOf(sheet))
+        var unreadable = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((string name, Func<object?> read) in AnnotationCollections(sheet))
         {
-            if (kind is null || ArgumentNames.Snake(kind.Value) == name)
+            if (kind is not null && ArgumentNames.Snake(kind.Value) != name)
             {
-                rows.Add(DescribeAnnotation(context, draft, name, item));
+                continue;
+            }
+
+            if (!Tolerant.TryRead(name, read, Tolerant.IsSkippable, unreadable, out object? collection) || collection is null)
+            {
+                continue;
+            }
+
+            foreach (object item in Tolerant.Items(name, () => Late.Count(collection), i => Late.Call(collection, "Item", i), Tolerant.IsSkippable, unreadable))
+            {
+                if (Tolerant.TryRead(name, () => DescribeAnnotation(context, draft, name, item), Tolerant.IsSkippable, unreadable, out object? row) && row is not null)
+                {
+                    rows.Add(row);
+                }
             }
         }
 
         int start = Math.Max(offset, 0);
         int take = Math.Clamp(limit, 1, context.MaxListItems);
         List<object> page = rows.Skip(start).Take(take).ToList();
-        return new { sheet = sheet.Name, count = rows.Count, offset = start, returned = page.Count, more = start + page.Count < rows.Count, annotations = page };
+        return new
+        {
+            sheet = sheet.Name,
+            count = rows.Count,
+            offset = start,
+            returned = page.Count,
+            more = start + page.Count < rows.Count,
+            unreadable = unreadable.Count == 0 ? null : unreadable,
+            note = unreadable.Count == 0 ? null : "Elements Solid Edge refused to read were left out (counted per kind; a collection that failed counts 1): read that collection with se_com_items on the sheet.",
+            annotations = page,
+        };
     }
 
     /// <summary>
@@ -1063,28 +1087,15 @@ public static partial class DrawingService
         return values.Select(v => Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
     }
 
-    private static IEnumerable<(string Kind, object Item)> AnnotationsOf(Sheet sheet)
-    {
-        foreach ((string kind, object? collection) in new (string, object?)[]
-        {
-            ("text", sheet.TextBoxes), ("balloon", sheet.Balloons), ("center_mark", sheet.CenterMarks),
-            ("centerline", sheet.CenterLines), ("leader", sheet.Leaders), ("surface_finish", sheet.SurfaceFinishSymbols),
-            ("datum", sheet.DatumFrames), ("feature_control_frame", sheet.FeatureControlFrames),
-            ("weld", sheet.WeldSymbols), ("bolt_circle", sheet.BoltHoleCircles), ("datum_target", sheet.DatumTargets),
-            ("datum_point", sheet.DatumPoints), ("corner", sheet.CornerAnnotations), ("gost_weld", sheet.GostWeldSymbols),
-        })
-        {
-            if (collection is null)
-            {
-                continue;
-            }
-
-            foreach (object item in Late.Items(collection))
-            {
-                yield return (kind, item);
-            }
-        }
-    }
+    /// <summary>The annotation collections of a sheet, each read on demand so a kind filter touches only its own.</summary>
+    private static (string Kind, Func<object?> Read)[] AnnotationCollections(Sheet sheet) =>
+    [
+        ("text", () => sheet.TextBoxes), ("balloon", () => sheet.Balloons), ("center_mark", () => sheet.CenterMarks),
+        ("centerline", () => sheet.CenterLines), ("leader", () => sheet.Leaders), ("surface_finish", () => sheet.SurfaceFinishSymbols),
+        ("datum", () => sheet.DatumFrames), ("feature_control_frame", () => sheet.FeatureControlFrames),
+        ("weld", () => sheet.WeldSymbols), ("bolt_circle", () => sheet.BoltHoleCircles), ("datum_target", () => sheet.DatumTargets),
+        ("datum_point", () => sheet.DatumPoints), ("corner", () => sheet.CornerAnnotations), ("gost_weld", () => sheet.GostWeldSymbols),
+    ];
 
     internal static string? KindOf(object annotation) => annotation switch
     {

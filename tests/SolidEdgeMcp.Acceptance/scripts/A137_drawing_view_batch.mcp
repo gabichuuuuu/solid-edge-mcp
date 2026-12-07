@@ -1,0 +1,160 @@
+# A137: se_drawing_view display for several views with a property filter and a detail level (summary, full), and set_display on
+# several views (view properties skipped when already equal, text compared exactly, member properties measured by the edges, Defaults_* without a sweep).
+# Block 100x60x20 with a through hole of diameter 10 at (50,30): front view at 2:1 (4 visible edges, 2 hidden ones of the hole when
+# shown), top view at 1:1 and an isometric view at 1:1. Everything happens in temporary documents closed without saving.
+@b = se_documents {"action":"new","kind":"part"}
+@bs = se_sketch {"action":"create","plane":"1"}
+se_sketch {"action":"rectangle","sketch":"{{bs.sketch}}","points":[0,0,100,60]}
+se_sketch {"action":"close","sketch":"{{bs.sketch}}"}
+se_extrude {"sketch":"{{bs.sketch}}","distance":20}
+@bt = se_geometry {"action":"faces","direction":[0,0,1]}
+@bh = se_hole {"plane":"{{bt.items[0].handle}}","centers":[50,30,20],"diameter":10}
+?= bh.volume 118429.204 0.01
+se_documents {"action":"save_as","path":"{{work}}\\a137_blk.par","overwrite":true}
+se_documents {"action":"close","document":"{{b.handle}}","saveChanges":false}
+@d = se_documents {"action":"new","kind":"draft"}
+@f = se_drawing {"action":"base_view","path":"{{work}}\\a137_blk.par","orientation":"front","scale":2,"position":[150,330]}
+@t = se_drawing {"action":"base_view","path":"{{work}}\\a137_blk.par","orientation":"top","scale":1,"position":[150,200]}
+@i = se_drawing {"action":"base_view","path":"{{work}}\\a137_blk.par","orientation":"top_front_right","scale":0.5,"position":[320,200]}
+# Hidden edges shown on the front view: 4 visible, 2 hidden
+@hs = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"ShowHiddenEdges","value":true}
+?= hs.edges.after.Visible 4
+?= hs.edges.after.Hidden 2
+
+# Several views, some properties: one entry per view, the requested ones only (any case), no edges
+@sn = se_com_get {"target":"{{f.view.handle}}","member":"StyleName"}
+@dv = se_drawing_view {"action":"display","views":["{{f.view.handle}}","{{t.view.handle}}","{{i.view.handle}}"],"properties":["scalefactor","StyleName","IsBroken","Defaults_ShowHiddenEdges","Defaults_ShowTangentEdges","DisplayCaption","Crop","CaptionDisplayedTextPrimary","CaptionDisplayedTextSecondary"]}
+?= dv.count 3
+?= dv.views[0].view.handle {{f.view.handle}}
+?= dv.views[1].view.handle {{t.view.handle}}
+?= dv.views[2].view.handle {{i.view.handle}}
+?= dv.views[0].properties.ScaleFactor 2
+?= dv.views[1].properties.ScaleFactor 1
+?= dv.views[2].properties.ScaleFactor 0.5
+?~ dv.views[0].properties.StyleName {{sn.value}}
+?= dv.views[0].properties.IsBroken false
+?= dv.views[0].memberCount 1
+?= dv.views[0].members[0].type part
+?= dv.views[1].graphics.circles 1
+?! dv.views[0].properties.Shading
+?! dv.views[0].properties.Name
+?! dv.views[0].edges
+?! dv.views[0].readOnly
+?! dv.views[0].memberProperties
+?! dv.views[0].note
+?! dv.views[2].edges
+
+# One view, no filter: the view, the properties that have a value, members and graphics; no edges
+@ds = se_drawing_view {"action":"display","view":"{{f.view.handle}}"}
+?= ds.view.handle {{f.view.handle}}
+?= ds.properties.ScaleFactor 2
+?= ds.memberCount 1
+?! ds.count
+?! ds.views
+?! ds.edges
+?! ds.readOnly
+?! ds.memberProperties
+?! ds.note
+
+# detail full adds the edges (the slow sweep) and the name lists; the filter still applies to the properties
+@df = se_drawing_view {"action":"display","view":"{{f.view.handle}}","detail":"full","properties":["ScaleFactor"]}
+?= df.edges.Visible 4
+?= df.edges.Hidden 2
+?= df.properties.ScaleFactor 2
+?! df.properties.StyleName
+?~ df.memberProperties ShowHiddenEdges
+?~ df.readOnly IsUpToDate
+?~ df.note set_display
+@dfs = se_drawing_view {"action":"display","views":["{{f.view.handle}}","{{t.view.handle}}"],"detail":"full","properties":["ScaleFactor"]}
+?= dfs.views[0].edges.Hidden 2
+?= dfs.views[1].edges.Visible 5
+
+# Refused: unknown property names, view with views, a bad detail, an empty entry
+! [invalid_argument] se_drawing_view {"action":"display","view":"{{f.view.handle}}","properties":["ScaleFactr"]}
+! [invalid_argument] se_drawing_view {"action":"display","view":"{{f.view.handle}}","views":["{{t.view.handle}}"]}
+! [invalid_argument] se_drawing_view {"action":"display","view":"{{f.view.handle}}","detail":"everything"}
+! [invalid_argument] se_drawing_view {"action":"display","views":["{{f.view.handle}}",""]}
+! [invalid_argument] se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","views":["{{t.view.handle}}"],"property":"Shading","value":true}
+
+# set_display on several views: a view property is written, read back and updated once per view
+@s0 = se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}","{{i.view.handle}}"],"property":"Shading","value":false}
+?= s0.count 3
+?= s0.views[0].value false
+?= s0.views[2].value false
+@s1 = se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}","{{i.view.handle}}"],"property":"Shading","value":true}
+?= s1.count 3
+?= s1.views[0].on view
+?= s1.views[0].previous false
+?= s1.views[0].value true
+?= s1.views[1].value true
+?= s1.views[2].value true
+?! s1.views[0].unchanged
+?~ s1.views[0].restore set it back to false
+@r1 = se_drawing_view {"action":"display","views":["{{f.view.handle}}","{{t.view.handle}}","{{i.view.handle}}"],"properties":["Shading"]}
+?= r1.views[0].properties.Shading true
+?= r1.views[1].properties.Shading true
+?= r1.views[2].properties.Shading true
+# Same value again: nothing is written, nothing is updated
+@s2 = se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}","{{i.view.handle}}"],"property":"Shading","value":true}
+?= s2.views[0].unchanged true
+?= s2.views[2].unchanged true
+?= s2.views[0].value true
+?= s2.views[0].previous true
+?! s2.views[0].restore
+# One view of the three differs: only that one is written
+se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Shading","value":false}
+@s3 = se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}"],"property":"Shading","value":true}
+?! s3.views[0].unchanged
+?= s3.views[0].value true
+?= s3.views[1].unchanged true
+# The single-view call keeps its shape
+@s4 = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Shading","value":false}
+?= s4.view {{f.view.handle}}
+?= s4.property Shading
+?= s4.previous true
+?= s4.value false
+?! s4.count
+?! s4.edges
+@s5 = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Shading","value":false}
+?= s5.unchanged true
+# Text is compared exactly: a change of case is written, the same text again is skipped
+@c1 = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Description","value":"Front"}
+?! c1.unchanged
+?= c1.value Front
+@c2 = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Description","value":"front"}
+?! c2.unchanged
+?= c2.previous Front
+?= c2.value front
+@c3 = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Description","value":"front"}
+?= c3.unchanged true
+! [not_found] se_drawing_view {"action":"set_display","views":["{{f.view.handle}}"],"property":"Shadin","value":true}
+! [read_only_property] se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"IsUpToDate","value":true}
+
+# A Defaults_* property: written and read back, no edge sweep, the note points to the member property; the edges do not change
+se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Defaults_ShowHiddenEdges","value":true}
+@dd = se_drawing_view {"action":"set_display","view":"{{f.view.handle}}","property":"Defaults_ShowHiddenEdges","value":false}
+?= dd.previous true
+?= dd.value false
+?! dd.edges
+?! dd.unchanged
+?~ dd.note ShowHiddenEdges
+@e1 = se_drawing_view {"action":"display","view":"{{f.view.handle}}","detail":"full","properties":["Defaults_ShowHiddenEdges"]}
+?= e1.properties.Defaults_ShowHiddenEdges false
+?= e1.edges.Visible 4
+?= e1.edges.Hidden 2
+
+# Model member property on several views: measured by the edges drawn, before and after, for each view
+! [not_found] se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}"],"property":"ShowHiddenEdges","value":false,"member":"99"}
+@e2 = se_drawing_view {"action":"display","view":"{{f.view.handle}}","detail":"full","properties":["ScaleFactor"]}
+?= e2.edges.Hidden 2
+@mh = se_drawing_view {"action":"set_display","views":["{{f.view.handle}}","{{t.view.handle}}"],"property":"ShowHiddenEdges","value":false}
+?= mh.count 2
+?~ mh.views[0].on model members
+?= mh.views[0].changed true
+?= mh.views[0].edges.before.Hidden 2
+?= mh.views[0].edges.after.Visible 4
+@e3 = se_drawing_view {"action":"display","view":"{{f.view.handle}}","detail":"full","properties":["ScaleFactor"]}
+?! e3.edges.Hidden
+?= e3.edges.Visible 4
+
+se_documents {"action":"close","document":"{{d.handle}}","saveChanges":false}

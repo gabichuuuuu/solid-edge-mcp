@@ -38,4 +38,31 @@ public sealed class GeoTests
         Assert.Null(Geo.TryUnit([1e-13, 0, 0]));
         Assert.Same(zero, Geo.Unit(zero));
     }
+
+    [Fact]
+    public void Lengths_are_given_in_mm_with_6_decimals_and_no_negative_zero()
+    {
+        Assert.Equal(12.345679, Geo.Mm(0.012345678912));
+        Assert.Equal(0.000001, Geo.Mm(1.4e-9));
+        Assert.Equal(0, Geo.Mm(4e-10));
+        Assert.False(double.IsNegative(Geo.Mm(-4e-10)));
+        Assert.False(double.IsNegative(Geo.Mm2(-1e-15)));
+        Assert.Equal([100, -50.5], Geo.Mm(new double[] { 0.1, -0.0505 }));
+    }
+
+    [Fact]
+    public void Angles_are_given_in_degrees_with_6_decimals_and_no_negative_zero()
+    {
+        Assert.Equal(90, Geo.Deg(Math.PI / 2));
+        Assert.Equal(57.295785, Geo.Deg(1.0000001));
+        Assert.Equal(0, Geo.Deg(-1e-12));
+        Assert.False(double.IsNegative(Geo.Deg(-1e-12)));
+    }
+
+    [Fact]
+    public void Dimensionless_values_keep_9_decimals()
+    {
+        Assert.Equal(0.123456789, Geo.R(0.12345678912));
+        Assert.False(double.IsNegative(Geo.R(-1e-12)));
+    }
 }

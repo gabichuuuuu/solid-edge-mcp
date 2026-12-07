@@ -54,38 +54,125 @@ public static partial class DrawingService
     private const int MaxMembers = 2000;
     private const string NotShown = "not shown";
 
-    public static object ViewDisplay(SeContext context, string? viewHandle, int offset, int limit)
+    /// <summary>
+    /// Display of one or several views. Summary: the view, its properties (the requested ones, or those with a value),
+    /// the model members and the 2D graphics counts. Full adds the edges drawn by line style, which costs one COM call
+    /// or more per segment (about 1 ms each on a view of 4012 segments, measured), the read-only names and the member properties that can be set.
+    /// </summary>
+    public static object ViewDisplay(SeContext context, string? viewHandle, string[]? viewHandles, string[]? names, DisplayDetail detail, int offset, int limit)
     {
-        DrawingView view = ResolveView(context, viewHandle);
-        DraftDocument draft = DraftFor(context, null, viewHandle);
-        (Dictionary<string, object?> properties, List<string> readOnly, _) = ComProperties.ReadAll(view, typeof(DrawingView));
-        List<(ModelMember Member, int Level)> members = MemberTree(view);
-        int start = Math.Max(offset, 0);
-        var listed = members.Skip(start).Take(Math.Clamp(limit, 1, context.MaxListItems))
-            .Select((m, i) => DescribeMember(m.Member, start + i + 1, m.Level)).ToList();
-        (Dictionary<string, int> edges, bool complete) = EdgeStyles(view);
-        return new
-        {
-            view = DescribeView(context, draft, view),
-            properties,
-            readOnly,
-            memberCount = members.Count,
-            members = listed,
-            memberProperties = MemberProperties().Select(p => p.Name).ToList(),
-            edges,
-            edgesCounted = complete ? null : $"the first {MaxSegments} segments",
-            graphics = GraphicCounts(view),
-            note = "Change a view property, or a model member property (memberProperties: every top member, and so the parts "
-                + "inside an assembly, unless 'member' names one), with action 'set_display'. Solid Edge does not report model "
-                + "member values, so 'edges' (segments drawn, by line style) shows their effect. Lengths in metres; colours #RRGGBB.",
-        };
+        string[] handles = ViewHandles(viewHandle, viewHandles);
+        PropertyInfo[]? selected = SelectViewProperties(names);
+        List<Dictionary<string, object?>> entries = [.. handles.Select(handle => DisplayOne(context, handle, selected, detail, offset, limit))];
+        return viewHandles is { Length: > 0 } ? new { count = entries.Count, views = entries } : entries[0];
     }
 
-    public static object SetViewDisplay(SeContext context, string? viewHandle, string? property, JsonElement? value, string? member)
+    private static Dictionary<string, object?> DisplayOne(SeContext context, string handle, PropertyInfo[]? selected, DisplayDetail detail, int offset, int limit)
     {
-        DrawingView view = ResolveView(context, viewHandle);
+        DrawingView view = ResolveView(context, handle);
+        DraftDocument draft = DraftFor(context, null, handle);
+        (Dictionary<string, object?> values, List<string> unreadable) = ComProperties.ReadMany(view, selected ?? ComProperties.Scalars(typeof(DrawingView)));
+        if (selected is null)
+        {
+            foreach (string name in values.Where(pair => pair.Value is null or "").Select(pair => pair.Key).ToList())
+            {
+                values.Remove(name);
+            }
+        }
+
+        List<(ModelMember Member, int Level)> members = MemberTree(view);
+        int start = Math.Max(offset, 0);
+        var entry = new Dictionary<string, object?>
+        {
+            ["view"] = DescribeView(context, draft, view),
+            ["properties"] = values,
+        };
+        if (selected is not null && unreadable.Count > 0)
+        {
+            entry["unreadable"] = unreadable;
+        }
+
+        entry["memberCount"] = members.Count;
+        entry["members"] = members.Skip(start).Take(Math.Clamp(limit, 1, context.MaxListItems))
+            .Select((m, i) => DescribeMember(m.Member, start + i + 1, m.Level)).ToList();
+        entry["graphics"] = GraphicCounts(view);
+        if (detail == DisplayDetail.Full)
+        {
+            (Dictionary<string, int> edges, bool complete) = EdgeStyles(view);
+            entry["readOnly"] = ComProperties.Scalars(typeof(DrawingView)).Where(p => !p.CanWrite).Select(p => p.Name).ToList();
+            entry["memberProperties"] = MemberProperties().Select(p => p.Name).ToList();
+            entry["edges"] = edges;
+            if (!complete)
+            {
+                entry["edgesCounted"] = $"the first {MaxSegments} segments";
+            }
+
+            entry["note"] = "Change a view property, or a model member property (memberProperties: every top member, and so the parts "
+                + "inside an assembly, unless 'member' names one), with action 'set_display'. Solid Edge does not report model "
+                + "member values, so 'edges' (segments drawn, by line style) shows their effect. Lengths in metres; colours #RRGGBB.";
+        }
+
+        return entry;
+    }
+
+    /// <summary>The view handles of a call: 'view' or 'views', not both.</summary>
+    internal static string[] ViewHandles(string? viewHandle, string[]? viewHandles)
+    {
+        bool several = viewHandles is { Length: > 0 };
+        if (several && !string.IsNullOrWhiteSpace(viewHandle))
+        {
+            throw ToolException.InvalidArgument("Give 'view' or 'views', not both.");
+        }
+
+        if (!several)
+        {
+            return [viewHandle ?? ""];
+        }
+
+        return viewHandles!.Any(string.IsNullOrWhiteSpace)
+            ? throw ToolException.InvalidArgument("'views' has an empty entry: give drawing view handles from se_drawing views.")
+            : [.. viewHandles!.Select(h => h.Trim()).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The DrawingView properties named (any case), or null when none are named.</summary>
+    internal static PropertyInfo[]? SelectViewProperties(string[]? names)
+    {
+        if (names is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        IReadOnlyList<PropertyInfo> all = ComProperties.Scalars(typeof(DrawingView));
+        var picked = new List<PropertyInfo>();
+        var unknown = new List<string>();
+        foreach (string name in names)
+        {
+            PropertyInfo? found = all.FirstOrDefault(p => string.Equals(p.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (found is null)
+            {
+                unknown.Add(name ?? "");
+            }
+            else if (!picked.Contains(found))
+            {
+                picked.Add(found);
+            }
+        }
+
+        if (unknown.Count > 0)
+        {
+            string close = string.Concat(unknown.Take(3).Select(n => NameMatch.Hint(all.Select(p => p.Name), n)));
+            throw ToolException.InvalidArgument($"A drawing view has no property {string.Join(", ", unknown.Select(n => $"'{n}'"))}.{close}",
+                "Leave out 'properties' to get every property with a value, or use detail 'full' for the read-only list.");
+        }
+
+        return [.. picked];
+    }
+
+    public static object SetViewDisplay(SeContext context, string? viewHandle, string[]? viewHandles, string? property, JsonElement? value, string? member)
+    {
+        string[] handles = ViewHandles(viewHandle, viewHandles);
         string name = string.IsNullOrWhiteSpace(property)
-            ? throw ToolException.InvalidArgument("'property' is required: a property listed by action 'display'.")
+            ? throw ToolException.InvalidArgument("'property' is required: a property listed by action 'display' (detail 'full' lists the member ones).")
             : property.Trim();
         JsonElement given = value ?? throw ToolException.InvalidArgument("'value' is required.");
         PropertyInfo? onView = ComProperties.Scalars(typeof(DrawingView)).FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -95,7 +182,7 @@ public static partial class DrawingService
         if (onView is null && onMember is null)
         {
             IEnumerable<string> all = ComProperties.Scalars(typeof(DrawingView)).Select(p => p.Name).Concat(MemberProperties().Select(p => p.Name));
-            throw ToolException.NotFound($"A drawing view has no display property '{name}'.{NameMatch.Hint(all, name)}", "List them with action 'display'.");
+            throw ToolException.NotFound($"A drawing view has no display property '{name}'.{NameMatch.Hint(all, name)}", "List them with action 'display' (detail 'full' lists the member ones).");
         }
 
         if (onView is not null && !string.IsNullOrWhiteSpace(member))
@@ -103,56 +190,123 @@ public static partial class DrawingService
             throw ToolException.InvalidArgument($"'{onView.Name}' belongs to the view, not to a model member: leave out 'member'.");
         }
 
-        string handle = context.Register(view, "drawing_view", Document(DraftFor(context, null, viewHandle)));
-        (Dictionary<string, int> before, _) = EdgeStyles(view);
-        if (onView is not null)
-        {
-            (object? previous, object? current) = ComProperties.Set(context, view, onView, given, $"the drawing view '{Late.TryGetString(view, "Name")}'");
-            view.Update();
-            (Dictionary<string, int> after, _) = EdgeStyles(view);
-            string? memberName = onView.Name.StartsWith("Defaults_", StringComparison.Ordinal) ? onView.Name["Defaults_".Length..] : null;
-            bool hasMemberTwin = memberName is not null && MemberProperties().Any(p => p.Name == memberName);
-            return new
-            {
-                view = handle,
-                property = onView.Name,
-                on = "view",
-                previous,
-                value = current,
-                edges = new { before, after },
-                upToDate = view.IsUpToDate,
-                note = hasMemberTwin && SameCounts(before, after)
-                    ? $"Defaults_* settings only apply to model members added later: to change what the view shows now, set '{memberName}' (a model member property)."
-                    : null,
-                restore = $"Saved with the drawing. To undo, set it back to {JsonSerializer.Serialize(previous)}.",
-            };
-        }
-
-        ModelMember[] targets = string.IsNullOrWhiteSpace(member) ? Members(view) : [FindMember(view, member)];
-        if (targets.Length == 0)
+        // Every handle and member is resolved before the first write, so a bad one changes nothing.
+        DrawingView[] views = [.. handles.Select(h => ResolveView(context, h))];
+        ModelMember[][] targets = onMember is null
+            ? []
+            : [.. views.Select(view => string.IsNullOrWhiteSpace(member) ? Members(view) : [FindMember(view, member)])];
+        if (targets.Any(t => t.Length == 0))
         {
             throw new ToolException("not_supported", "The view shows no model (a 2D view), so it has no model members.");
         }
 
+        var entries = new List<object>();
+        var changed = new List<(DrawingView View, object? Previous)>();
+        try
+        {
+            for (int i = 0; i < views.Length; i++)
+            {
+                if (onView is not null)
+                {
+                    (object entry, bool wrote, object? previous) = SetOnView(context, views[i], handles[i], onView, given);
+                    entries.Add(entry);
+                    if (wrote)
+                    {
+                        changed.Add((views[i], previous));
+                    }
+                }
+                else
+                {
+                    entries.Add(SetOnMembers(context, views[i], handles[i], onMember!, given, targets[i]));
+                    changed.Add((views[i], null));
+                }
+            }
+        }
+        catch (Exception ex) when (changed.Count > 0 && (ex is ToolException || Late.IsMemberFailure(ex)) && !ComErrors.IsGone(ex))
+        {
+            string outcome = onView is not null
+                ? RestoreViews(context, changed, onView)
+                : $"The model members of {changed.Count} earlier view(s) were already changed; Solid Edge does not report their previous values.";
+            ToolException failure = ex as ToolException ?? new ToolException("view_failed", ComErrors.Unwrap(ex).Message.Trim(), null, ex);
+            throw new ToolException(failure.Code, $"{failure.Message} {outcome}", failure.NextStep, ex);
+        }
+
+        return viewHandles is { Length: > 0 } ? new { count = entries.Count, views = entries } : entries[0];
+    }
+
+    /// <summary>
+    /// Sets a view property: nothing is written when the view already holds the value, and the view is only updated when it
+    /// changed or is out of date. A view whose write or update failed is put back, so the earlier views are the only ones to restore.
+    /// </summary>
+    private static (object Entry, bool Wrote, object? Previous) SetOnView(SeContext context, DrawingView view, string viewHandle, PropertyInfo property, JsonElement given)
+    {
+        string handle = context.Register(view, "drawing_view", Document(DraftFor(context, null, viewHandle)));
+        object? before = ComProperties.TryRead(view, property);
+        object? previous;
+        object? current;
+        bool unchanged;
+        try
+        {
+            (previous, current, unchanged) = ComProperties.SetUnlessEqual(context, view, property, given, $"the drawing view '{Late.TryGetString(view, "Name")}'");
+            if (!unchanged || !view.IsUpToDate)
+            {
+                view.Update();
+            }
+        }
+        catch (Exception ex) when ((ex is ToolException || Late.IsMemberFailure(ex)) && !ComErrors.IsGone(ex))
+        {
+            if (before is not null && !PutBack(context, view, property, before))
+            {
+                ToolException failure = ex as ToolException ?? new ToolException("view_failed", ComErrors.Unwrap(ex).Message.Trim(), null, ex);
+                throw new ToolException(failure.Code, $"{failure.Message} This view may still hold the new value of '{property.Name}'.", failure.NextStep, ex);
+            }
+
+            throw;
+        }
+
+        string? memberName = property.Name.StartsWith("Defaults_", StringComparison.Ordinal) ? property.Name["Defaults_".Length..] : null;
+        bool hasMemberTwin = memberName is not null && MemberProperties().Any(p => p.Name == memberName);
+        object entry = new
+        {
+            view = handle,
+            property = property.Name,
+            on = "view",
+            previous,
+            value = current,
+            unchanged = unchanged ? true : (bool?)null,
+            upToDate = view.IsUpToDate,
+            note = hasMemberTwin
+                ? $"Defaults_* settings only apply to model members added later: to change what the view shows now, set '{memberName}' (a model member property)."
+                : null,
+            restore = unchanged ? null : $"Saved with the drawing. To undo, set it back to {JsonSerializer.Serialize(previous)}.",
+        };
+        return (entry, !unchanged, previous);
+    }
+
+    /// <summary>Sets a model member property on each target, and measures its effect by the edges drawn before and after.</summary>
+    private static object SetOnMembers(SeContext context, DrawingView view, string viewHandle, PropertyInfo property, JsonElement given, ModelMember[] targets)
+    {
+        string handle = context.Register(view, "drawing_view", Document(DraftFor(context, null, viewHandle)));
+        (Dictionary<string, int> before, _) = EdgeStyles(view);
         object? written = null;
         var names = new List<string>();
         foreach (ModelMember target in targets)
         {
-            written = ComProperties.Write(context, target, onMember!, given, $"the model member '{MemberName(target)}'");
+            written = ComProperties.Write(context, target, property, given, $"the model member '{MemberName(target)}'");
             names.Add(MemberName(target));
         }
 
         view.Update();
-        (Dictionary<string, int> changed, _) = EdgeStyles(view);
-        bool visible = !SameCounts(before, changed);
+        (Dictionary<string, int> after, _) = EdgeStyles(view);
+        bool visible = !SameCounts(before, after);
         return new
         {
             view = handle,
-            property = onMember!.Name,
+            property = property.Name,
             on = "model members",
             members = names,
             value = written,
-            edges = new { before, after = changed },
+            edges = new { before, after },
             changed = visible,
             upToDate = view.IsUpToDate,
             note = visible
@@ -163,6 +317,48 @@ public static partial class DrawingService
                 ? $"Saved with the drawing. To undo, set it back to {(!flag ? "true" : "false")}."
                 : "Saved with the drawing. Solid Edge does not report the previous value of a model member setting.",
         };
+    }
+
+    /// <summary>Writes the previous value of a view property back when the view no longer holds it; true when it holds it.</summary>
+    private static bool PutBack(SeContext context, DrawingView view, PropertyInfo property, object previous)
+    {
+        try
+        {
+            if (!ComProperties.Equal(ComProperties.Read(view, property), previous))
+            {
+                ComProperties.Write(context, view, property, JsonSerializer.SerializeToElement(previous), "the drawing view");
+                view.Update();
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is ToolException || (Late.IsMemberFailure(ex) && !ComErrors.IsGone(ex)))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Puts the views changed so far back to their previous value; says what it did.</summary>
+    private static string RestoreViews(SeContext context, List<(DrawingView View, object? Previous)> changed, PropertyInfo property)
+    {
+        int restored = 0;
+        foreach ((DrawingView view, object? previous) in changed)
+        {
+            try
+            {
+                ComProperties.Write(context, view, property, JsonSerializer.SerializeToElement(previous), "the drawing view");
+                view.Update();
+                restored++;
+            }
+            catch (Exception ex) when (ex is ToolException || (Late.IsMemberFailure(ex) && !ComErrors.IsGone(ex)))
+            {
+                // Counted below as not restored.
+            }
+        }
+
+        return restored == changed.Count
+            ? $"The {restored} view(s) changed before it were put back."
+            : $"{changed.Count - restored} of the {changed.Count} view(s) changed before it could not be put back to '{property.Name}' = {JsonSerializer.Serialize(changed[0].Previous)}.";
     }
 
     public static object Breaks(SeContext context, string? viewHandle)
@@ -622,7 +818,7 @@ public static partial class DrawingService
                 continue;
             }
 
-            foreach (object graphic in Late.Items(collection))
+            foreach (object graphic in GraphicItems(collection))
             {
                 int count = countOf(graphic);
                 for (int i = 1; i <= count; i++)
@@ -640,6 +836,13 @@ public static partial class DrawingService
 
         return (counts, true);
     }
+
+    /// <summary>
+    /// The graphics of a collection through its enumerator: with Item(i) late bound, the 4012 graphics of a heavy view took
+    /// 11.7 s, with the enumerator 3.1 to 5.6 s (Solid Edge 2026).
+    /// </summary>
+    private static IEnumerable<object> GraphicItems(object collection) =>
+        collection is System.Collections.IEnumerable items ? items.Cast<object>() : Late.Items(collection);
 
     private static string SegmentStyle(Func<object, int, object?> styleOf, object graphic, int index, Dictionary<object, string> names)
     {

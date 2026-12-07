@@ -112,63 +112,6 @@ public static partial class DrawingService
         return new { table = DescribeTable(context, draft, table) };
     }
 
-    /// <summary>Writes one cell (row and column from 1) and reads it back.</summary>
-    public static object SetCell(SeContext context, string? tableHandle, int? row, int? column, string? text)
-    {
-        Table table = ResolveTable(context, tableHandle);
-        int rowCount = table.Rows.Count, columnCount = table.Columns.Count;
-        int r = row ?? throw ToolException.InvalidArgument("Action 'cell' requires 'row' (from 1).");
-        int c = column ?? throw ToolException.InvalidArgument("Action 'cell' requires 'column' (from 1).");
-        if (r < 1 || r > rowCount || c < 1 || c > columnCount)
-        {
-            throw ToolException.InvalidArgument($"The table has {rowCount} rows and {columnCount} columns: there is no cell ({r}, {c}).", "Add rows with action 'rows'.");
-        }
-
-        TableCell cell = CellOf(table, r, c);
-        cell.value = text ?? "";
-        table.Update();
-        if (cell.value != (text ?? ""))
-        {
-            throw new ToolException("table_failed", $"Solid Edge kept '{cell.value}' in the cell instead of '{text}'.");
-        }
-
-        return new { table = DescribeTable(context, (DraftDocument)context.DocumentOf(tableHandle!), table) };
-    }
-
-    /// <summary>Adds rows ('a|b|c') at the end of a table and reads them back.</summary>
-    public static object AddRows(SeContext context, string? tableHandle, string[]? rows)
-    {
-        Table table = ResolveTable(context, tableHandle);
-        if (rows is not { Length: > 0 })
-        {
-            throw ToolException.InvalidArgument("Action 'rows' requires 'rows': the new rows, cells split by '|'.");
-        }
-
-        int columnCount = table.Columns.Count, first = table.Rows.Count;
-        string[][] cells = [.. rows.Select(r => r.Split('|'))];
-        if (cells.FirstOrDefault(r => r.Length > columnCount) is { } wide)
-        {
-            throw ToolException.InvalidArgument($"A row has {wide.Length} cells and the table {columnCount} columns.");
-        }
-
-        for (int r = 0; r < cells.Length; r++)
-        {
-            table.Rows.Add(Math.Max(first + r, 1), true);
-            for (int c = 0; c < cells[r].Length; c++)
-            {
-                CellOf(table, first + r + 1, c + 1).value = cells[r][c];
-            }
-        }
-
-        table.Update();
-        if (table.Rows.Count != first + cells.Length)
-        {
-            throw new ToolException("table_failed", $"The table has {table.Rows.Count} rows instead of {first + cells.Length}.");
-        }
-
-        return new { table = DescribeTable(context, (DraftDocument)context.DocumentOf(tableHandle!), table) };
-    }
-
     /// <summary>
     /// A picture file (in an allowed folder) on the sheet, its lower-left corner at <paramref name="position"/> (mm), sized
     /// by width or height (mm, the proportions are kept); embedded unless <paramref name="link"/>.
@@ -487,13 +430,8 @@ public static partial class DrawingService
         }
     }
 
-    private static TableCell CellOf(Table table, int row, int column) =>
+    private static TableCell CellOf(object table, int row, int column) =>
         Late.Get(table, "Cell", row, column) as TableCell ?? throw new ToolException("table_failed", $"The table has no cell ({row}, {column}).");
-
-    private static Table ResolveTable(SeContext context, string? handle) =>
-        string.IsNullOrWhiteSpace(handle)
-            ? throw ToolException.InvalidArgument("'table' is required: a table handle from action 'list' or 'table'.")
-            : context.Handles.Resolve<Table>(handle, "table");
 
     private static void TryDeleteTable(Table table)
     {

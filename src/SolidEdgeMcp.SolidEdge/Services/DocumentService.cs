@@ -105,6 +105,14 @@ public static class DocumentService
         return new { count = documents.Count, documents = list };
     }
 
+    /// <summary>The result of a list when Solid Edge is not running: no documents, and no Solid Edge started to find out.</summary>
+    public static object NoneOpen() => new
+    {
+        count = 0,
+        documents = Array.Empty<DocumentInfo>(),
+        note = "Solid Edge is not running, so no document is open. Start it with se_session 'connect' (or manually).",
+    };
+
     public static DocumentInfo Info(SeContext context, string? handle)
     {
         SolidEdgeDocument document = context.GetDocument(handle);

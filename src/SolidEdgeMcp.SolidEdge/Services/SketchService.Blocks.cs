@@ -159,7 +159,7 @@ public static partial class SketchService
             block = Late.Get(occurrence, "Block") is { } block ? Late.TryGetString(block, "Name") : null,
             origin = new[] { Geo.Mm(Convert.ToDouble(origin[0], CultureInfo.InvariantCulture)), Geo.Mm(Convert.ToDouble(origin[1], CultureInfo.InvariantCulture)) },
             scale = Geo.R(Convert.ToDouble(Late.Get(occurrence, "ScaleFactor"), CultureInfo.InvariantCulture)),
-            angle = Geo.R(Units.RadToDeg(Convert.ToDouble(Late.Get(occurrence, "RotationAngle"), CultureInfo.InvariantCulture))),
+            angle = Geo.Deg(Convert.ToDouble(Late.Get(occurrence, "RotationAngle"), CultureInfo.InvariantCulture)),
             range = new { min = new[] { Geo.Mm(range[0]), Geo.Mm(range[1]) }, max = new[] { Geo.Mm(range[2]), Geo.Mm(range[3]) } },
         };
     }

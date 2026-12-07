@@ -10,6 +10,7 @@
 //   ?= path value [tolerance]            checks a number (absolute tolerance, default 1e-3) or a text
 //   ?~ path text                         checks that the value contains the text
 //   ?# path #RRGGBB [tolerance]          checks a colour, each channel within the tolerance (default 12)
+//   ?! path                              checks that the field is absent (its parent object must exist)
 //   !list | !schemas                     summary or schemas of the tools
 //   %move from to                        moves a file inside the work folder (paths relative to it), e.g. to make a file missing
 // {{var.field[0].sub}} is replaced by the stored value; {{work}} is the work folder (SE_MCP_WORK or
@@ -83,6 +84,24 @@ foreach (string raw in File.ReadAllLines(script))
 
             File.Move(from, to, overwrite: true);
             Console.WriteLine($">> %move {names[0]} {names[1]}");
+            continue;
+        }
+
+        if (line.StartsWith("?!", StringComparison.Ordinal))
+        {
+            checks++;
+            string path = line[2..].Trim();
+            int dot = path.LastIndexOf('.');
+            bool absent = dot < 0
+                ? !vars.ContainsKey(path)
+                : !JsonDocument.Parse(Resolve(vars, path[..dot])).RootElement.TryGetProperty(path[(dot + 1)..], out _);
+            Console.WriteLine($"   {(absent ? "PASS" : "FAIL")} {path} is {(absent ? "absent" : "present")}");
+            if (!absent)
+            {
+                failures++;
+                failed.Add($"line {number}: {path} is present, expected absent");
+            }
+
             continue;
         }
 

@@ -101,7 +101,7 @@ public static partial class SketchService
         Sketch owner = profile.Parent as Sketch
             ?? throw new ToolException("not_supported", $"'{sketch}' is not a standalone sketch.", "Create the sketch with se_sketch create.");
         owner.GetLocalXAxis(out double ox, out double oy, out double ax, out double ay);
-        var previous = new { origin = new[] { Geo.Mm(ox), Geo.Mm(oy) }, angle = Geo.R(Units.RadToDeg(Math.Atan2(ay, ax))) };
+        var previous = new { origin = new[] { Geo.Mm(ox), Geo.Mm(oy) }, angle = Geo.Deg(Math.Atan2(ay, ax)) };
         (double X, double Y) at = origin is null ? (0, 0) : Geo.Points2(origin, "origin", 1)[0];
         double radians = Units.DegToRad(angle ?? 0);
         owner.SetLocalXAxis(at.X, at.Y, Math.Cos(radians), Math.Sin(radians));
@@ -116,7 +116,7 @@ public static partial class SketchService
         {
             sketch,
             origin = new[] { Geo.Mm(ox), Geo.Mm(oy) },
-            angle = Geo.R(Units.RadToDeg(turned)),
+            angle = Geo.Deg(turned),
             previous,
             frame = Frame(profile),
         };

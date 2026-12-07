@@ -1,0 +1,96 @@
+# A141: se_com_batch, several se_com_* steps in one call (get, set, invoke, items) with references to earlier results.
+# Uses its own temporary part (plate 100x60x10 = 6e-5 m3), which is closed without saving.
+@d = se_documents {"action":"new","kind":"part"}
+@k1 = se_sketch {"action":"create","plane":"1"}
+se_sketch {"action":"rectangle","sketch":"{{k1.sketch}}","points":[0,0,100,60]}
+se_sketch {"action":"close","sketch":"{{k1.sketch}}"}
+@e = se_extrude {"sketch":"{{k1.sketch}}","distance":10}
+?= e.volume 60000
+# The chain of A08 in one call: Models -> Item(1) -> Body -> Volume. "$ms" is the handle of the step with that id, "$body.value.handle" a path.
+@b = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"Models","id":"ms"},{"op":"invoke","target":"$ms","method":"Item","arguments":[1],"id":"m"},{"op":"get","target":"$m","member":"Body","id":"body"},{"op":"get","target":"$body.value.handle","member":"Volume"}]}
+?= b.ok true
+?= b.completed 4
+?= b.results[0].id ms
+?= b.results[1].result.type SolidEdgePart.Model
+?= b.results[3].step 3
+?= b.results[3].value 6e-5 1e-9
+?! b.failed
+?! b.notRun
+# The handles are the ones the single tools give for the same objects
+@sm = se_com_get {"target":"active_document","member":"Models"}
+@sm1 = se_com_invoke {"target":"{{sm.value.handle}}","method":"Item","arguments":[1]}
+?= sm1.result.handle {{b.results[1].result.handle}}
+# An items step, followed by a get through a position of its list (items.0.value.handle)
+@bi = se_com_batch {"steps":[{"op":"items","target":"active_document","member":"RefPlanes","limit":2,"id":"rp"},{"op":"get","target":"$rp.items.0.value.handle","member":"Name"},{"op":"get","target":"$rp.items.1.value.handle","member":"Name"}]}
+?= bi.results[0].count 4
+?= bi.results[0].items[1].index 2
+@ri = se_com_items {"target":"active_document","member":"RefPlanes","limit":2}
+?= bi.results[1].value {{ri.items[0].name}}
+?= bi.results[2].value {{ri.items[1].name}}
+# Writes: a set read back by the next step, and an object passed through {"handle":"$..."} inside arguments (a plane added to the select set)
+@bs = se_com_batch {"steps":[{"op":"set","target":"{{e.feature.handle}}","member":"Name","value":"BatchBase"},{"op":"get","target":"{{e.feature.handle}}","member":"Name"}]}
+?= bs.results[0].value BatchBase
+?= bs.results[1].value BatchBase
+@sn = se_com_get {"target":"{{e.feature.handle}}","member":"Name"}
+?= sn.value BatchBase
+@bo = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"SelectSet","id":"ss"},{"op":"invoke","target":"$ss","method":"RemoveAll"},{"op":"get","target":"active_document","member":"RefPlanes"},{"op":"invoke","target":"$2","method":"Item","arguments":[1],"id":"pl"},{"op":"invoke","target":"$ss","method":"Add","arguments":[{"handle":"$pl.result.handle"}]},{"op":"get","target":"$ss","member":"Count"},{"op":"invoke","target":"$ss","method":"RemoveAll"}]}
+?= bo.ok true
+?= bo.completed 7
+?= bo.results[5].value 1
+# A reference to a path that does not exist: invalid_argument for that step, the first result stays
+@bp = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"Models"},{"op":"get","target":"$0.value.nothing","member":"Count"}]}
+?= bp.ok false
+?= bp.completed 1
+?= bp.failed.step 1
+?= bp.failed.code invalid_argument
+?~ bp.failed.message steps[1].target
+?= bp.results[0].step 0
+?= bp.results[0].value.type SolidEdgePart.Models
+# A reference that is not a handle
+@bn = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"Models"},{"op":"get","target":"$0.value.type","member":"Count"}]}
+?= bn.failed.code invalid_argument
+?~ bn.failed.message not a handle
+# The second step fails in Solid Edge: member_not_found, the first result is kept and the third step does not run
+@bm = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"Models","id":"ms"},{"op":"get","target":"$ms","member":"NoSuchMember","id":"bad"},{"op":"get","target":"active_document","member":"Models"}]}
+?= bm.ok false
+?= bm.completed 1
+?= bm.notRun 1
+?= bm.failed.step 1
+?= bm.failed.id bad
+?= bm.failed.code member_not_found
+?= bm.results[0].value.type SolidEdgePart.Models
+# Solid Edge itself fails a step (UserDefinedSets of an ordered part gives 0x80004021, as in A37): translated to solid_edge_error, the first result kept
+@bx = se_com_batch {"steps":[{"op":"get","target":"active_document","member":"Models"},{"op":"get","target":"active_document","member":"UserDefinedSets"}]}
+?= bx.ok false
+?= bx.completed 1
+?= bx.failed.step 1
+?= bx.failed.code solid_edge_error
+?= bx.results[0].value.type SolidEdgePart.Models
+# An unsafe member is refused as in the single tool, after the step before it ran
+@bu = se_com_batch {"steps":[{"op":"invoke","target":"app","method":"GetMaterialTable","id":"mt"},{"op":"invoke","target":"$mt","method":"RenameLibrary","arguments":["x","y"]}]}
+?= bu.ok false
+?= bu.failed.code unsafe_member
+?= bu.failed.step 1
+?= bu.results[0].step 0
+# stopOnError false: the failing step is reported in its result, a step that uses it fails too, the next one runs
+@bc = se_com_batch {"steps":[{"op":"get","target":"app","member":"NoSuchMember"},{"op":"get","target":"$0","member":"Name"},{"op":"get","target":"app","member":"Version"}],"stopOnError":false}
+?= bc.ok false
+?= bc.completed 1
+?= bc.failed.step 0
+?~ bc.results[0].error [member_not_found]
+?~ bc.results[1].error [invalid_argument]
+?~ bc.results[2].value 226.
+?! bc.notRun
+# The whole call is refused before any step runs: a write before a malformed step does not apply
+! [invalid_argument] se_com_batch {"steps":[{"op":"set","target":"{{e.feature.handle}}","member":"Name","value":"NotApplied"},{"op":"get","target":"app"}]}
+@sa = se_com_get {"target":"{{e.feature.handle}}","member":"Name"}
+?= sa.value BatchBase
+! [invalid_argument] se_com_batch {"steps":[{"op":"get","target":"$0","member":"Name"}]}
+! [invalid_argument] se_com_batch {"steps":[{"op":"get","target":"app","member":"Version","id":"7"}]}
+! [invalid_argument] se_com_batch {"steps":[{"op":"get","target":"app","member":"Version","method":"Item"}]}
+! [invalid_argument] se_com_batch {"steps":[{"op":"set","target":"app","member":"Visible"}]}
+! [invalid_argument] se_com_batch {"steps":[{"op":"read","target":"app","member":"Version"}]}
+! [invalid_argument] se_com_batch {"steps":[]}
+! [invalid_argument] se_com_batch {"steps":[{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"},{"op":"get","target":"app","member":"Version"}]}
+# Close without saving
+se_documents {"action":"close","saveChanges":false}

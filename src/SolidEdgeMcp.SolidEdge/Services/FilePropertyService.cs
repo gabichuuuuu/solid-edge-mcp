@@ -44,6 +44,8 @@ public static class FilePropertyService
 
                 var values = new Dictionary<string, object?>(StringComparer.Ordinal);
                 int position = 0;
+                int empty = 0;
+                int unreadable = 0;
                 foreach (object property in Items(properties))
                 {
                     position++;
@@ -54,10 +56,23 @@ public static class FilePropertyService
 
                     // Some sets have unnamed properties: they are identified by their position, as for an open document.
                     string key = Late.Get(property, "Name") as string is { Length: > 0 } named ? named : $"#{position}";
-                    values[key] = ValueOf(property);
+                    // A property with no value (null or empty text) is counted, not listed; 0 and false are values.
+                    // One that cannot be read is counted apart, so it is not taken for an unset one.
+                    if (ValueOf(property, out bool failed) is { } value and not "")
+                    {
+                        values[key] = value;
+                    }
+                    else if (failed)
+                    {
+                        unreadable++;
+                    }
+                    else
+                    {
+                        empty++;
+                    }
                 }
 
-                result.Add(new { set = name, count = Late.Count(properties), properties = values });
+                result.Add(new { set = name, count = Late.Count(properties), empty = empty > 0 ? empty : (int?)null, unreadable = unreadable > 0 ? unreadable : (int?)null, properties = values });
             }
 
             if (set is not null && result.Count == 0)
@@ -84,7 +99,10 @@ public static class FilePropertyService
             bool created = false;
             if (property is not null)
             {
-                converted = PropertyService.ForProperty(converted, Late.TryGet(property, "Value") is DateTime, name);
+                object? current = Late.TryGet(property, "Value");
+                converted = current is string || Late.TryGet(property, "Type") is { } type && Convert.ToInt32(type, CultureInfo.InvariantCulture) is 8 or 30 or 31
+                    ? PropertyService.TextOf(value)
+                    : PropertyService.ForProperty(converted, current is DateTime, name);
                 Late.Set(property, "Value", converted is DateTime date ? ToFile(date) : converted);
             }
             else if (string.Equals(setName, PropertyService.CustomSet, StringComparison.OrdinalIgnoreCase))
@@ -312,15 +330,19 @@ public static class FilePropertyService
     /// </summary>
     private static DateTime ToFile(DateTime local) => DateTime.SpecifyKind(local - TimeZoneInfo.Local.GetUtcOffset(DateTime.Now), DateTimeKind.Unspecified);
 
-    private static object? ValueOf(object property)
+    private static object? ValueOf(object property) => ValueOf(property, out _);
+
+    private static object? ValueOf(object property, out bool failed)
     {
         object? value;
+        failed = false;
         try
         {
             value = Late.Get(property, "Value");
         }
         catch (Exception ex) when (Late.IsMemberFailure(ex))
         {
+            failed = true;
             return null;
         }
 

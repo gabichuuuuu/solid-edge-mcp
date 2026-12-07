@@ -685,7 +685,7 @@ public static partial class PmiService
         }
     }
 
-    private static double Value(double apiValue, bool angle) => angle ? Geo.R(Units.RadToDeg(apiValue)) : Geo.Mm(apiValue);
+    private static double Value(double apiValue, bool angle) => angle ? Geo.Deg(apiValue) : Geo.Mm(apiValue);
 
     private static string Text(double apiValue, bool angle) =>
         Value(apiValue, angle).ToString(CultureInfo.InvariantCulture) + (angle ? " degrees" : " mm");

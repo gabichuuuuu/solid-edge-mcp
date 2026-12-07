@@ -142,7 +142,7 @@ public static partial class SketchService
             perimeter = Geo.Mm(m.Perimeter),
             centroid = new[] { Geo.Mm(m.Cx), Geo.Mm(m.Cy) },
             inertia = new { ix = Geo.Mm4(m.Ix), iy = Geo.Mm4(m.Iy), ixy = Geo.Mm4(m.Ixy), polar = Geo.Mm4(m.Ix + m.Iy) },
-            principal = new { max = Geo.Mm4(max), min = Geo.Mm4(min), angle = Geo.R(Units.RadToDeg(angle)) },
+            principal = new { max = Geo.Mm4(max), min = Geo.Mm4(min), angle = Geo.Deg(angle) },
             radiusOfGyration = new { x = Geo.Mm(Math.Sqrt(m.Ix / m.Area)), y = Geo.Mm(Math.Sqrt(m.Iy / m.Area)) },
             sectionModulus = new
             {
@@ -484,7 +484,7 @@ public static partial class SketchService
             centroid = new[] { Geo.Mm(x), Geo.Mm(y) },
             style = style.FillName,
             color = color >= 0 ? Rgb.HexOfColorRef(color) : "default",
-            angle = Geo.R(Units.RadToDeg(style.Rotation)),
+            angle = Geo.Deg(style.Rotation),
             spacing = Geo.Mm(style.spacing),
             elements = fill.BoundingObjects.Count,
         };

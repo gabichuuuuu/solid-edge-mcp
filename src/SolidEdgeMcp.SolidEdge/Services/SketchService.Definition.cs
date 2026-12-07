@@ -43,7 +43,7 @@ public static partial class SketchService
             {
                 dimension = context.RegisterBeside(d, "dimension", sketch),
                 variable = d.DisplayName,
-                value = d.DimensionType == DimTypeConstants.igDimTypeAngular ? Geo.R(Units.RadToDeg(d.Value)) : Geo.Mm(d.Value),
+                value = d.DimensionType == DimTypeConstants.igDimTypeAngular ? Geo.Deg(d.Value) : Geo.Mm(d.Value),
             }).ToArray(),
         };
     }

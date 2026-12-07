@@ -17,17 +17,17 @@ public sealed class RegionTools(ToolRunner runner)
 {
     [McpServerTool(Name = "se_region", Title = "Fills and area properties", Destructive = true, OpenWorld = false)]
     [Description("""
-        Closed regions of a drawing sheet or a sketch, as the Fill and Area commands do; mm and degrees. sketch: a sheet, drawing document (its active sheet) or sketch handle; elements: handles of the 2D elements that bound the region (se_sketch draw actions, info).
-        fill (elements + point [x,y] inside the region, which may be omitted when the elements form one closed loop; or points = the corners of a polygon [x1,y1,...]; optional style = fill style name from se_styles list type=fill, color #RRGGBB, angle, spacing) | fills (list: area, perimeter, centroid, style) | style (fill + style, color, angle, spacing) | delete (fill) |
-        area (elements + point; holes = closed elements or chains inside the region, subtracted): area, perimeter, centroid, second moments about the centroid (ix, iy, ixy = ∫(x−cx)(y−cy)dA, polar), principal moments and angle, radii of gyration, elastic section moduli and range; nothing stays in the document.
+        Closed regions of a drawing sheet or a sketch, as the Fill and Area commands do; mm and degrees.
+        fill (elements + point; or points = a polygon): hatch a region | fills: list the fills (area, perimeter, centroid, style) | style (fill): restyle a fill | delete (fill).
+        area (elements + point, holes): area, perimeter, centroid, second moments about the centroid (ix, iy, ixy = ∫(x−cx)(y−cy)dA, polar), principal moments and angle, radii of gyration, elastic section moduli and range; nothing stays in the document.
         A region is bounded by closed elements (circle, ellipse, closed spline) or chains whose ends meet; other elements may cross it to split it (a rectangle with a line across: the point chooses the side). The point is checked before Solid Edge looks for the region, because a point outside every region brings Solid Edge down. Solid Edge cannot fill round an island (a closed loop inside the region): draw a line across the hole and fill each side; for the area pass the hole as 'holes'.
         Example: {"action":"area","sketch":"sheet:2","elements":["line2d:3","line2d:4","line2d:5","line2d:6"],"point":[55,55],"holes":["circle2d:7"]}.
         """)]
     public Task<CallToolResult> Region(
         RegionAction action,
-        [Description("Drawing sheet, drawing document or sketch handle (fill, fills, area).")] string? sketch = null,
-        [Description("fill, area: handles of the elements that bound the region.")] string[]? elements = null,
-        [Description("fill, area: a point [x, y] in mm inside the region.")] double[]? point = null,
+        [Description("fill, fills, area: a drawing sheet, a drawing document (its active sheet) or a sketch handle.")] string? sketch = null,
+        [Description("fill, area: handles of the 2D elements that bound the region (se_sketch draw actions, info).")] string[]? elements = null,
+        [Description("fill, area: a point [x, y] in mm inside the region. fill: may be omitted when the elements form one closed loop.")] double[]? point = null,
         [Description("fill: corners of a polygon [x1, y1, x2, y2, ...] in mm, instead of elements.")] double[]? points = null,
         [Description("area: handles of closed elements or chains inside the region to subtract.")] string[]? holes = null,
         [Description("style, delete: fill handle.")] string? fill = null,

@@ -17,32 +17,24 @@ public sealed class AnnotationTools(ToolRunner runner)
     [McpServerTool(Name = "se_annotation", Title = "Drawing annotations", Destructive = true, OpenWorld = false)]
     [Description("""
         Annotations of a drawing sheet. Sheet positions in mm from its lower-left corner; model points in mm pick what a view shows (as in se_dimension).
-        list (sheet; kind filter) | text (text, lines split by \n, or note = a saved note; position) | requirements (title + items, numbered; position) | notes (saved notes) | balloon (view + points = a model point on an edge, vertex or circle + text; position = its centre) |
-        callout (like balloon, in a box) | center_mark (view + points = centre of, or a point on, a circle) |
-        centerline (view + points = on two circles (centre to centre) or two straight edges (mid line)) | leader (view + points + position = the free end) |
-        surface_finish (view + points = on the edge; finish, text = roughness e.g. 'Ra 3.2'; position = on a leader) |
-        datum (view + points + text = the letter; position = on a leader) | datum_target (like datum, text = e.g. 'A1') | datum_point (view + points) |
-        bolt_circle (view + points = three hole centres) | corner (view + points = a point on the edge; text = deviation mm "+0.3" or "upper|lower" "-0.1|-0.3"; position = on a leader) |
-        feature_control_frame (characteristic + tolerance (⌀ or Ø: diameter zone) + datums, or text = the frame in Solid Edge codes;
-        rows = up to 3 more rows 'characteristic|tolerance|datum…', or with composite 'tolerance|datum…' sharing the first characteristic;
-        view + points = on a leader from that edge, position = the frame; or only position = a free frame) |
-        weld (view + points = on the welded edge; weld type, weldSide, text = size e.g. 'a5', allAround, field; position = start of the reference line) | gost_weld (like weld; text = 'above' or 'above|below' the shelf; allAround, field) | delete (annotation handle).
-        Leaders end 15 mm up-right unless a position is given. Annotations picked from a view stay attached to it; each is checked, removed if wrong.
-        Example: {"action":"feature_control_frame","view":"drawing_view:2","points":[100,30,20],"characteristic":"perpendicularity","tolerance":"0.02","datums":["A"]}.
+        list (sheet; kind filter) | text (text, lines split by \n, or a saved note) | requirements (title + items, numbered) | notes (saved notes) | balloon | callout (a balloon in a box) | center_mark | centerline | leader | surface_finish | datum | datum_target | datum_point | bolt_circle | corner | feature_control_frame | weld | gost_weld | delete (annotation handle).
+        Annotations picked from a view take view + points (what the points pick is in 'points') and stay attached to it; each is checked and removed if wrong. Leaders end 15 mm up-right unless a position is given.
+        feature_control_frame: characteristic + tolerance + datums, or text = the frame in Solid Edge codes; rows add up to 3 more rows. With view + points it sits on a leader from that edge, position = the frame; with only position it is a free frame.
+        Example: {"action":"feature_control_frame","view":"drawing_view:2","points":[100,30,20],"characteristic":"flatness","tolerance":"0.05"}.
         """)]
     public Task<CallToolResult> Annotation(
         AnnotationAction action,
-        [Description("Drawing view handle (balloon, callout, center_mark, centerline, leader).")] string? view = null,
-        [Description("Model points [x1, y1, z1, ...] in mm that pick the edges, vertices or circles in the view.")] double[]? points = null,
-        [Description("Sheet point [x, y] in mm: the text box corner, the balloon centre or the leader end.")] double[]? position = null,
-        [Description("text, balloon, callout: the text (a balloon's item number or label); surface_finish: roughness; datum: the letter; weld: the size or note; feature_control_frame: the whole frame in Solid Edge codes (cells split by %VB, e.g. '%PO%VB%DI0.1%MC%VBA').")] string? text = null,
-        [Description("surface_finish: symbol type (default machined: material removal required).")] SurfaceFinishType finish = SurfaceFinishType.Machined,
+        [Description("Drawing view handle (all actions that take points).")] string? view = null,
+        [Description("Model points [x1, y1, z1, ...] in mm that pick the edges, vertices or circles in the view. balloon, callout: a point on an edge, a vertex or a circle. center_mark: the centre of a circle, or a point on it. centerline: on two circles (centre to centre) or two straight edges (mid line). leader: the start. bolt_circle: three hole centres. Others: a point on the edge.")] double[]? points = null,
+        [Description("Sheet point [x, y] in mm. text, requirements: the text box corner. balloon, callout: its centre. leader: the free end. surface_finish, datum, datum_target, corner, weld, gost_weld: on a leader (the start of the reference line). feature_control_frame: the frame.")] double[]? position = null,
+        [Description("text, balloon, callout: the text (a balloon's item number or label). surface_finish: roughness, e.g. 'Ra 3.2'. datum: the letter. datum_target: e.g. 'A1'. corner: deviation in mm, e.g. \"+0.3\", or \"upper|lower\" as \"-0.1|-0.3\". weld: size, e.g. 'a5'. gost_weld: 'above' or 'above|below' the shelf. feature_control_frame: the whole frame in Solid Edge codes (cells split by %VB, e.g. '%PO%VB%DI0.1%MC%VBA').")] string? text = null,
+        [Description("surface_finish: symbol type; machined means material removal required.")] SurfaceFinishType finish = SurfaceFinishType.Machined,
         [Description("feature_control_frame: geometric characteristic.")] GeometricCharacteristic? characteristic = null,
-        [Description("feature_control_frame: tolerance value, e.g. '0.05' or '⌀0.1'; %MC / %LC add the maximum / least material symbol.")] string? tolerance = null,
+        [Description("feature_control_frame: tolerance value, e.g. '0.05'; '⌀0.1' or 'Ø0.1' gives a diameter zone; %MC / %LC add the maximum / least material symbol.")] string? tolerance = null,
         [Description("feature_control_frame: datum labels in order, e.g. [\"A\",\"B\"].")] string[]? datums = null,
         [Description("feature_control_frame: up to 3 rows below the first, cells split by '|': 'perpendicularity|0.02|A', or with composite '⌀0.05|A'.")] string[]? rows = null,
         [Description("feature_control_frame: composite frame, the rows share the characteristic cell of the first row.")] bool composite = false,
-        [Description("weld: weld type (default fillet).")] WeldType weld = WeldType.Fillet,
+        [Description("weld: weld type.")] WeldType weld = WeldType.Fillet,
         [Description("weld: side of the reference line: arrow (below), other (above) or both.")] WeldSide weldSide = WeldSide.Arrow,
         [Description("weld, gost_weld: weld all around (circle at the bend of the leader).")] bool allAround = false,
         [Description("weld, gost_weld: field weld (flag).")] bool field = false,
@@ -54,7 +46,7 @@ public sealed class AnnotationTools(ToolRunner runner)
         [Description("Sheet handle or name (default: the active sheet).")] string? sheet = null,
         int offset = 0,
         int limit = 100,
-        [Description("Draft document handle; default: the document of the sheet/view handle or the active document.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_annotation";

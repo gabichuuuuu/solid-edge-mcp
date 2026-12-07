@@ -10,11 +10,151 @@ Relevant changes to this project are recorded here. The format follows
 
 - A license notice: the server writes to its log at start-up, and `se_server_info` returns in `license`, that use in
   or for a business needs a commercial license.
+- The server log tells where the time of each operation goes: `ok in 44466 ms (queue 0 ms, connect 43772 ms, work 688 ms)`,
+  the same split on a failure or a cancellation, and, when an operation waited more than 100 ms behind another one, that operation's name
+  (`queue 450 ms behind se_drawing_view.display`). Every line also carries the process id (`[pid 1234]`), because several
+  server processes write the same daily file.
+
+- `se_drawing_view display` takes `properties` (read only those view properties, any case; an unknown name gives
+  `invalid_argument` with the closest names), `views` (several view handles in one call, one entry each) and
+  `detail` (`summary` or `full`). On a view with 1009 segments, `display` went from 2248 ms and 5554 characters to
+  113 ms and 4207 characters; with nine properties named, on a view with 4012 segments, it takes 53 ms and 654 characters.
+- `se_drawing_view set_display` takes `views`: the same setting on several views, one `Update` per view. If a later view
+  fails, a view property is put back on the earlier ones and on the failing view itself, and the error says so.
+- `se_assembly move` takes `matrix`: 16 numbers by rows (the X, Y and Z axes of the part, then the origin in mm and 1),
+  the layout `se_assembly list` returns with `matrices` true, written with `PutMatrix` and checked by reading it back;
+  an occurrence held by its relations is put back. A matrix typed with six decimals is accepted and made exactly
+  orthonormal; a scale, a skew, a mirror or a non-affine column is refused before anything is written.
+- `se_assembly move` takes `placements`, a list of `{occurrence, matrix}` or `{occurrence, origin, angles}` entries placed in
+  one call. Every entry is checked before the first is written, and if one is held, fails or is carried along by a later
+  one, all of them go back and the error names the entry.
+- `se_assembly delete` takes the `suppressed` handle of a component and `allSuppressed`, which removes every suppressed
+  component of the assembly in one call and returns `count`, `names` and `remaining`; the number of suppressed components
+  is read before and after, and their handles expire. Twenty suppressed components took 245 ms in one call.
+- `se_assembly list` takes `matrices`: each top-level occurrence's 16-value matrix, so the placement no longer needs
+  `GetMatrix` through COM.
+- `se_sheet_content cell` takes `cells`, a list of `{row, column, text}` written in one call with one `Update`, each read
+  back after it; every index is checked before the first write and the cells already written are put back if one does not
+  stay. Three cells of a four-row table took 32 ms and returned 174 characters.
+- `se_sheet_content` accepts a parts list handle (`se_drawing parts_list` or `tables`) wherever it takes a table. A parts
+  list cell is written as an override (text first, then `AllowCellOverrides`), which survives `Update`; a cell given
+  with `restore` true drops its override and shows the model value again. Column numbers count the columns shown, as the
+  rows of `se_drawing tables` do.
+- `se_sheet_content hide_rows` (`hidden` false shows the rows again), `delete_rows` and `column` (the property text of a
+  parts list column, e.g. `%{File Name|G}`, with the previous text returned). Each is read back and undone on failure. A
+  parts list row that comes from the model cannot be deleted (the next `Update` rebuilds it) and is refused: hide it. A row
+  added with `rows` can be deleted.
+- `se_dimension delete` removes drawing dimensions, several handles in one call. Every handle is checked first; the count
+  of dimensions on the sheet is read before and after, each deleted dimension must stop answering, and the handles
+  expire. Two dimensions of a four-dimension sheet took 52 ms.
+- `se_dimension place` sets `trackDistances` (mm) and `textOffsets` (mm, x y pairs) of several drawing dimensions in one
+  call, one value or pair for all or one per dimension. Each value is read back and, if one is not kept, all the
+  dimensions of the call go back to what they had. Two dimensions took 40 ms.
+- `se_dimension get` of a drawing dimension returns `style` (the style name), `trackDistance` and `textOffset` in mm, and
+  the rows of `se_drawing dimensions` carry `style`.
+- `se_properties set` takes `values`, an object of names and values written in one call: every name and value is checked
+  before the first write, each is read back, and if one fails the earlier ones are put back (a property created in the
+  call is deleted). It cannot be combined with `name` and `value` or with `path`.
+- `se_com_batch` runs up to 50 `se_com_get`, `se_com_set`, `se_com_invoke` and `se_com_items` steps in one call and one
+  trip to the Solid Edge thread. A later step takes an earlier result as `target`, or as `{"handle":"$..."}` inside
+  `arguments`, `value` or `index`: `$id` or `$0` is that step's object, `$id.value.handle` follows its result fields. A
+  chain such as Models, Item(1), Body, Volume is one call (48 ms of server time, where the four single calls are four model
+  turns). The steps are checked before the first runs. By default the first failing step ends the batch and `ok` is false,
+  with the earlier results kept and `failed` naming the step, its code and the next step; with `stopOnError` false the
+  failure is that step's result and the rest runs. Solid Edge going away or raising an internal fault ends the call as for
+  a single call, without the earlier results. The batch stops between steps when its time runs out or the server has
+  already stopped waiting for it, and a failed batch is written to the server log as a warning with the step and its code.
 
 ### Changed
 
+- Tool descriptions without repetition: `tools/list` is 257,615 characters for 88 tools, against 284,748 for the 87 tools
+  of 1.0.6 (-10 %, with `se_com_batch` and the new parameters included). The tool descriptions sum 73,018 characters
+  instead of 109,090 in 1.0.6 (-33 %; the longest is 1,755) and the parameter descriptions 80,447 instead of 70,145,
+  because the meaning of each argument now lives only in its parameter, prefixed by the actions it applies to, and no
+  longer also in a table in the tool description. Dropped: the action lists and enum values the schema already has,
+  "(default X)" where the schema has the default, the "result is verified like se_extrude" sentences, the `document`
+  text where it followed the general rule, and every example but one per tool. No name, parameter, type, default or
+  behaviour changed.
+- Server instructions: they now say once that a modelling result is checked and undone with an error if it fails or
+  changes nothing, that `document` defaults to the document of the handles given (else the active one), and the `limit`
+  default of the list actions; to prefer the typed tools and use `se_com_*` (`se_com_batch` for dependent chains) only
+  when none covers a step; and where to look for flange, hem and flat pattern, mates, parts lists, balloons, title
+  blocks, finite element analysis, Pack and Go and Where Used (3,171 characters instead of 2,034). The test allows 4096 characters for the instructions
+  (Claude Code's limit) and keeps 2048 for each tool description.
+- `se_view capture` returns 800 x 600 pixels by default instead of 1024 x 768 (by the image token formula of the Claude API, about 640 tokens instead of 1,040; not measured);
+  `width` and `height` still raise it.
+- Numbers in every result are written by one converter: at most 12 significant digits (`0.30000000000000004` reads
+  `0.3`, a float of 0.1 reads `0.1` instead of `0.10000000149011612`), no negative zero, no exponent from 1e-12 to
+  1e12 (`1e-7` reads `0.0000001`), and `null` for NaN and infinity. It also covers the `se_com_*` and `se_com_batch`
+  results.
+- Lengths in mm and angles in degrees are rounded to 6 decimals (1 nm, 1e-6 degree) instead of 9; directions, normals,
+  axes, scales and ratios keep 9, and masses, densities, simulation values and variables of other units are unchanged.
+  The angles are rounded by the new `Geo.Deg`, and `se_measure angle` returns `angle` and `supplement` with 6 decimals.
+- `se_design_manager links` returns `root` (the folder of the top document), writes each `file` relative to it with `/`
+  (a full path when the file is outside it), gives `parent` as the index in `links` of the row of the document that
+  refers to the file (absent when the top document does), and gives `exists` only when it is false (`missing` still counts
+  them). Rows keep their depth-first order, so a parent comes before its rows. On the set of A74 (a drawing, two
+  assemblies and two parts) the result went from 1363 to 636 characters, and more where the files share a long folder.
+  The paths `links` lists are accepted back by `files` of rename, copy, replace, move, revise and release, and of `relink`
+  when `path` is given (as `files` always took names in the folder of `path`); `status`, which has no `path`, still takes full paths.
+- `se_variables list` rows leave out `readOnly` when false, `systemName` when it equals `name` and the `unit` of `limits`
+  when it is the variable's own; `get`, `set` and the other actions are unchanged. The list of one part went from 6811 to
+  5460 characters.
+- `se_properties list` (open document or `path`) leaves out the properties whose value is null or empty text (0 and false
+  stay) and returns `empty`, their number, in each set when there are any (on a closed file, `unreadable` counts those that cannot be read); `count` is still the total. The properties of
+  one document went from 1670 to 1415 characters, and the list of a closed file from 528 to 471.
+- `se_drawing views` leaves out `sheet` of each view (it is in the header) and `upToDate` when it is true; the results of
+  one view keep both. A sheet of 18 views went from 3949 to 3343 characters.
+- `se_com_describe` no longer returns the constant `units` text, and writes a property's access as `{rw}` or `{r}`
+  instead of `{get/set}` or `{get}`; the tool description says what they mean. A listing of `AddFinite` went from 1066
+  to 983 characters.
+- `se_sheet_content` `cell` and `rows` return `table` as its handle with `rowCount` and `columnCount`, plus the cells
+  written (`cells`) or the rows added (`added`); `detail` `full` returns the whole table as before. `rows` also works on a
+  parts list and removes the rows it added if a cell does not stay.
+- `se_drawing_view display` returns `detail` `summary` by default: the view, its properties that have a value, the
+  model members and the graphics counts. `edges`, `readOnly`, `memberProperties` and `note` come with `detail` `full`
+  (the edge sweep reads every segment, about 1 ms each on a view of 4012 segments).
+- `se_drawing_view set_display` of a view property no longer sweeps the edges: the result has no `edges`, writes
+  nothing and skips `Update` when the view already holds the value and is up to date (`unchanged` true; text compared
+  exactly), and a `Defaults_*` property
+  always carries the note about the model member property. A view property set to a new value took 27 s on a
+  4012-segment view and now takes 1.5 s; a model member property keeps its two sweeps, which measure its effect.
+- The edge sweep walks each graphics collection with its enumerator instead of `Item(i)`: one sweep of 4012 segments
+  took 11.7 to 13.0 s and now takes 3.1 to 5.6 s, so a model member property on that view went from 14 to 25 s to
+  7 to 10 s.
+- `se_design_manager` checks its arguments, the allowed folders and that the files and folders exist before it connects
+  to Solid Edge, so a refused call fails at once instead of after Solid Edge has started.
+- `se_documents list` no longer starts Solid Edge: with it closed, it returns `count` 0 and a `note` instead of
+  waiting for a start of about 45 s to return an empty list.
+- `se_assembly list` counts the rows and chooses the page first and only reads the rows of the page, with the same rows,
+  order and fields as before. On an assembly of 60 rows, `limit` 5 went from 120-132 ms to 22-24 ms.
+- `se_dimension` is announced as destructive, since it now deletes dimensions.
+- `se_properties set` reads each value back and refuses a text that is not a number, or not true or false, for a property
+  that holds one, before writing anything; a read-back that differs is an error (`value_rejected`) and the properties
+  written in that call are put back.
+- `se_annotation list` skips an element that Solid Edge refuses to read (E_INVALIDARG on one annotation failed the whole
+  list before) and returns `unreadable` with the number skipped per kind and a note. A kind filter reads only that
+  kind's collection.
 - Internal: one routine gives the path of the images that Solid Edge writes for `se_view capture` in the exchange
   folder. No tool or parameter changes.
+
+### Fixed
+
+- A result holding a NaN or infinity that a tool computed ended as `internal_error`, because the serializer cannot write
+  them; they are now `null`. The `se_com_*` layer still returns them as the text "NaN" or "Infinity".
+- `ComProperties.Format` widened a `float` property to a `double`, so 0.1 read 0.10000000149011612; it reads 0.1.
+- `se_properties set` with a number or a boolean on an existing text property left the property empty (108 on a text
+  property read back ""). The value is now written as text: 108 reads back "108", 108.50 reads "108.50". The type is
+  read from `Property.Type` (31 for text), so it holds for custom and standard properties. A new property is text only
+  if the value is a JSON string.
+- `se_properties set` on an existing integer or decimal custom property ended the Solid Edge process (RPC 0x800706BE; the
+  same with a plain `Property.Value` write through `se_com_set`). The property is now deleted and added again with the
+  value, and put back the same way if the read-back fails; it keeps its name. A number in another set is refused
+  (`not_supported`) in an open document. A boolean property takes the same route; it was not probed on its own.
+- `se_dimension place` and `delete` refuse a call that gives both `dimension` and `dimensions` (`invalid_argument`); the
+  single handle was ignored before. A failed `place` puts back only what the call wrote and never writes the value of a
+  dimension that is not placed yet.
+
 
 ## [1.0.6] - 2026-11-21
 

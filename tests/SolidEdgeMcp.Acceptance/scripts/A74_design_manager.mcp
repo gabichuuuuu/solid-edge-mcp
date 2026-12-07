@@ -53,6 +53,17 @@ se_documents {"action":"close","document":"{{u.handle}}","saveChanges":false}
 ?= l.missing 0
 ?= l.status available
 ?~ l.links plate.par
+# Rows are depth-first; 'file' is relative to 'root' (the folder of the drawing) or a full path outside it, 'parent' is the index of the
+# parent row (absent under the drawing), 'exists' is given only when false
+?~ l.root src
+?= l.links[0].file top.asm
+?~ l.links[2].file lib
+?! l.links[0].parent
+?= l.links[1].parent 0
+?= l.links[2].parent 1
+?= l.links[3].parent 0
+?= l.links[3].level 2
+?! l.links[0].exists
 # The drawing copied with its whole set: the copies use one another and the original keeps its files; the drawing and the
 # plate alone are refused (the assemblies between them would be rewritten and the original would use the copy)
 ! [invalid_argument] se_design_manager {"action":"copy","path":"{{work}}\\runs\\a74_{{run}}\\src\\top.dft","files":["top.dft","{{work}}\\runs\\a74_{{run}}\\lib\\plate.par"],"to":["top_c","plate_c"]}
@@ -67,7 +78,7 @@ se_documents {"action":"close","document":"{{u.handle}}","saveChanges":false}
 ?= lk.missing 0
 @lc = se_design_manager {"action":"links","path":"{{work}}\\runs\\a74_{{run}}\\src\\top.dft"}
 ?= lc.count 4
-?~ lc.links src\\pin.par
+?~ lc.links "file":"pin.par"
 ?~ lc.links lib\\plate.par
 @oc = se_documents {"action":"open","path":"{{work}}\\runs\\a74_{{run}}\\src\\top_c.asm"}
 @lcs = se_links {"action":"list","recursive":true}
@@ -112,6 +123,10 @@ se_documents {"action":"close","document":"{{o.handle}}","saveChanges":false}
 @b = se_design_manager {"action":"broken_links","folders":["{{work}}\\runs\\a74_{{run}}\\other"]}
 ?= b.count 1
 ?~ b.documents src\\pin_v2.par
+@lb = se_design_manager {"action":"links","path":"{{work}}\\runs\\a74_{{run}}\\other\\use.asm"}
+?= lb.missing 1
+?= lb.links[0].exists false
+?! lb.links[0].status
 @rl = se_design_manager {"action":"relink","folders":["{{work}}\\runs\\a74_{{run}}\\other"],"files":["{{work}}\\runs\\a74_{{run}}\\src\\pin_v2.par"],"to":["{{work}}\\runs\\a74_{{run}}\\parts\\pin_v2.par"]}
 ?= rl.count 1
 @b2 = se_design_manager {"action":"broken_links","folders":["{{work}}\\runs\\a74_{{run}}"],"subfolders":true}

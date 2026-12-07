@@ -468,11 +468,11 @@ public static partial class DrawingService
         Sheet sheet = ResolveSheet(context, draft, sheetRef);
         List<Dimension> all = DimensionsOf(sheet).ToList();
         int start = Math.Max(offset, 0);
-        List<object> page = all.Skip(start).Take(Math.Clamp(limit, 1, context.MaxListItems)).Select(d => DescribeDimension(context, draft, d)).ToList();
+        List<object> page = all.Skip(start).Take(Math.Clamp(limit, 1, context.MaxListItems)).Select(d => DescribeDimension(context, draft, d, withStyle: true)).ToList();
         return new { sheet = sheet.Name, count = all.Count, offset = start, returned = page.Count, more = start + page.Count < all.Count, dimensions = page };
     }
 
-    private static object DescribeDimension(SeContext context, DraftDocument draft, Dimension dimension)
+    private static object DescribeDimension(SeContext context, DraftDocument draft, Dimension dimension, bool withStyle = false)
     {
         DimTypeConstants type = dimension.DimensionType;
         bool angular = type is DimTypeConstants.igDimTypeAngular or DimTypeConstants.igDimTypeArcAngle or DimTypeConstants.igDimTypeAngularCoordinate;
@@ -492,8 +492,9 @@ public static partial class DrawingService
         {
             handle = context.Register(dimension, "dimension", Document(draft)),
             type = DimensionTypeName(type),
-            value = angular ? Geo.R(Units.RadToDeg(value)) : Geo.Mm(value),
+            value = angular ? Geo.Deg(value) : Geo.Mm(value),
             unit = angular ? "deg" : "mm",
+            style = withStyle ? DimensionService.StyleName(dimension) : null,
             at,
         };
     }

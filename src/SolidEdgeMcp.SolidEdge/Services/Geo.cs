@@ -15,12 +15,16 @@ internal static class Geo
     /// <summary>Volume difference (m³) reported as a change of a body an edit should have left as it was: 0.001 mm³.</summary>
     public const double VolumeDrift = 1e-12;
 
-    /// <summary>Rounding for the output: avoids numerical noise (1e-9 mm) without losing useful precision.</summary>
-    public static double R(double value) => Math.Round(value, 9);
+    /// <summary>Rounding for dimensionless output (directions, normals, scales, ratios): 9 decimals, no negative zero.</summary>
+    public static double R(double value) => Math.Round(value, 9) + 0.0;
 
-    public static double Mm(double metres) => R(Units.MToMm(metres));
+    /// <summary>Metres to mm with 6 decimals (1 nm); adding 0.0 turns -0 into 0.</summary>
+    public static double Mm(double metres) => Math.Round(Units.MToMm(metres), 6) + 0.0;
 
-    public static double Mm2(double squareMetres) => Math.Round(Units.M2ToMm2(squareMetres), 6);
+    /// <summary>Radians to degrees with 6 decimals (1e-6 degree); adding 0.0 turns -0 into 0.</summary>
+    public static double Deg(double radians) => Math.Round(Units.RadToDeg(radians), 6) + 0.0;
+
+    public static double Mm2(double squareMetres) => Math.Round(Units.M2ToMm2(squareMetres), 6) + 0.0;
 
     /// <summary>Rounded mm³; adding 0.0 turns -0 into 0.</summary>
     public static double Mm3(double cubicMetres) => Math.Round(Units.M3ToMm3(cubicMetres), 6) + 0.0;

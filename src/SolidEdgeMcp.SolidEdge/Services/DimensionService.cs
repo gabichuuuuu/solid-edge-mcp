@@ -32,7 +32,7 @@ public static partial class DimensionService
         Dimension dimension = context.Handles.Resolve<Dimension>(handle, "dimension");
         return spec.Action switch
         {
-            DimensionAction.Get => Describe(dimension, handle),
+            DimensionAction.Get => Describe(dimension, handle, detail: true),
             DimensionAction.Tolerance => Tolerance(dimension, handle, spec),
             DimensionAction.Text => Text(dimension, handle, spec),
             _ => throw new ArgumentOutOfRangeException(nameof(spec)),
@@ -167,7 +167,7 @@ public static partial class DimensionService
     [GeneratedRegex("^(?:[A-Za-z]{1,2})(?:[0-9]{1,2})$")]
     private static partial Regex FitPattern();
 
-    private static object Describe(Dimension dimension, string handle)
+    private static object Describe(Dimension dimension, string handle, bool detail = false)
     {
         int units = VariableService.UnitsOf(dimension);
         DimDispTypeConstants type = dimension.DisplayType;
@@ -195,6 +195,9 @@ public static partial class DimensionService
             prefix = Empty(Late.TryGetString(dimension, "PrefixString")),
             suffix = Empty(Late.TryGetString(dimension, "SuffixString")),
             @override = Empty(Late.TryGetString(dimension, "OverrideString")),
+            style = detail ? StyleName(dimension) : null,
+            trackDistance = detail ? TrackMm(dimension) : null,
+            textOffset = detail ? TextOffsetMm(dimension) : null,
         };
     }
 

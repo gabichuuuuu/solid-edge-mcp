@@ -20,30 +20,26 @@ public sealed class SettingsTools(ToolRunner runner)
     [McpServerTool(Name = "se_options", Title = "Solid Edge options and units", Destructive = true, OpenWorld = false)]
     [Description("""
         Solid Edge options (every page of the Options dialog: general, save, file locations, interface, display, colours, sketching, assembly, drawing, PDF, standards, units...) and document units.
-        categories (the pages, with their number of options) | list (scope application|document|drawing, category, filter = text in the name) | get (name) |
-        set (name, value of the same type as the current one; colours '#RRGGBB'; coded options such as ColorTheme also take their name: light|medium|dark|framed; folder and file options must point into the allowed folders or the Solid Edge installation, and one without a value (such as Macros) cannot be emptied again; returns the previous value) |
-        snapshot (saves every option of the scope to a .json file, default in the work folder) | restore (path of a snapshot; puts back every option that differs, including changes made since; dryRun = true only lists them; run it as the snapshot was made, with or without a document open) |
-        units (display units of the document: type, unit, precision) | set_units (unitType e.g. distance|angle|mass|area|volume, unit e.g. millimeter|inch|degree|kilogram, precision index) |
-        format (unitType, default distance; value: a number in tool units gives the text shown, 60 -> "2.36 in"; a text such as "2.5 in" gives its value).
-        Application options belong to the person and persist between sessions: change them only when asked, preferably after a snapshot. Document options (scope document) depend on the type (part, sheet metal, assembly, draft, weldment) and are in SI units (m, rad, kg/m3); scope drawing holds what a draft saves (DVProjectionAngle, drawing view defaults, grid, DVEdgeStyleName[HiddenEdge]...) and its sketching buttons (MaintainRelationships, DisplayAlignmentIndicator, DisplayRelationshipHandles, LocateBackgroundSheetGeometry, MaintainAlignmentSet).
+        categories (the pages, with their number of options) | list | get | set (returns the previous value) | snapshot (saves every option of the scope to a .json file) | restore (puts back every option that differs, including changes made since; run it as the snapshot was made, with or without a document open) | units (display units of the document: type, unit, precision) | set_units | format (converts between a number in tool units and the text shown, 60 -> "2.36 in").
+        Application options belong to the person and persist between sessions: change them only when asked, preferably after a snapshot.
         Units only change what Solid Edge displays: the se_* tools always use mm, degrees and kg (format converts).
-        Example: {"action":"list","category":"save"}; {"action":"set","name":"ColorTheme","value":"dark"}.
+        Example: {"action":"set","name":"ColorTheme","value":"dark"}.
         """)]
     public Task<CallToolResult> Options(
         OptionAction action,
-        [Description("application (default), document, or drawing (preferences saved in a draft).")] OptionScope scope = OptionScope.Application,
+        [Description("application (default), document or drawing. document: options that depend on the type (part, sheet metal, assembly, draft, weldment), in SI units (m, rad, kg/m3). drawing: what a draft saves (DVProjectionAngle, drawing view defaults, grid, DVEdgeStyleName[HiddenEdge]...) and its sketching buttons (MaintainRelationships, DisplayAlignmentIndicator, DisplayRelationshipHandles, LocateBackgroundSheetGeometry, MaintainAlignmentSet).")] OptionScope scope = OptionScope.Application,
         [Description("Option name as listed (prefix such as seApplicationGlobal optional).")] string? name = null,
-        [Description("For set: new value (bool, number, text; colours '#RRGGBB'). For format: a number in tool units, or a text with its unit.")] JsonElement? value = null,
-        [Description("For list: text contained in the option name.")] string? filter = null,
-        [Description("For list (application scope): category key from 'categories', e.g. save, colors, interface, file_locations.")] string? category = null,
-        [Description("For snapshot (optional) and restore: absolute path of the .json snapshot in an allowed folder.")] string? path = null,
-        [Description("For restore: only list what would change.")] bool dryRun = false,
-        [Description("For set_units and format: unit type, e.g. distance, angle, mass, area, volume.")] string? unitType = null,
-        [Description("For set_units: unit name (millimeter, inch, meter, degree, radian, kilogram...) or its numeric value.")] string? unit = null,
-        [Description("For set_units: precision index (distance: 0 ones, 1 tenths, 2 hundredths, 3 thousandths...).")] int? precision = null,
-        [Description("Document handle; default: active document.")] string? document = null,
+        [Description("set: new value (bool, number, text) of the same type as the current one; colours '#RRGGBB'; coded options such as ColorTheme also take their name (light, medium, dark, framed). Folder and file options must point into the allowed folders or the Solid Edge installation; one without a value (such as Macros) cannot be emptied again. format: a number in tool units gives the text shown; a text such as \"2.5 in\" gives its value.")] JsonElement? value = null,
+        [Description("list: text contained in the option name.")] string? filter = null,
+        [Description("list, application scope: category key from 'categories', e.g. save, colors, interface, file_locations.")] string? category = null,
+        [Description("snapshot (optional, default in the work folder), restore: absolute path of the .json snapshot in an allowed folder.")] string? path = null,
+        [Description("restore: only list what would change.")] bool dryRun = false,
+        [Description("set_units, format: unit type, e.g. distance, angle, mass, area, volume (format: default distance).")] string? unitType = null,
+        [Description("set_units: unit name (millimeter, inch, meter, degree, radian, kilogram...) or its numeric value.")] string? unit = null,
+        [Description("set_units: precision index (distance: 0 ones, 1 tenths, 2 hundredths, 3 thousandths...).")] int? precision = null,
+        string? document = null,
         int offset = 0,
-        [Description("For list: maximum number of options (default 100).")] int limit = 100,
+        [Description("list: maximum number of options.")] int limit = 100,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_options";
@@ -71,27 +67,26 @@ public sealed class SettingsTools(ToolRunner runner)
     [McpServerTool(Name = "se_ui", Title = "Solid Edge windows, environments and ribbon", Destructive = false, OpenWorld = false)]
     [Description("""
         The Solid Edge user interface. status (main window, active environment and document, automation flags) |
-        windows (document windows/tabs: handle, caption, environment, document, active, state) | activate (window = index, window handle or document handle) |
-        arrange (style tiled|horizontal|vertical|cascade) | state (state normal|minimized|maximized; window optional, default the main window) |
-        environments (all environments, e.g. Part, SheetMetal, Assembly, Detail, Profile) |
-        ribbon (environment, default the active one: tabs with their groups; with tab = name or index: its groups and controls with their command ids, runnable with se_command run) |
-        tab (tab = name or index: activate that ribbon tab of the active environment) |
-        find (query = text of a button as this Solid Edge shows it, in any language or theme: the tabs, groups and menus that have it, with its command id for se_command run) |
+        windows (document windows and tabs: handle, caption, environment, document, active, state) | activate | arrange | state (normal, minimized, maximized) |
+        environments (e.g. Part, SheetMetal, Assembly, Detail, Profile) |
+        ribbon (tabs with their groups; with 'tab', its groups and controls with their command ids, runnable with se_command run) |
+        tab (activates a ribbon tab of the active environment) |
+        find (the tabs, groups and menus that have a button, with its command id for se_command run) |
         display (status bar, edge bar, full screen, start-up screen, recent files, colour theme and scheme, language, main window geometry, ribbon theme) |
-        set_display (name = status_bar|edge_bar|full_screen|startup_screen|recent_files (true/false) | recent_files_count | theme (light|medium|dark|framed) | left|top|width|height (pixels, window in the normal state); value; returns the previous value). These settings belong to the person and persist: change them only when asked.
-        Example: {"action":"ribbon","tab":"Home"}; {"action":"find","query":"Hole"}; {"action":"set_display","name":"theme","value":"dark"}.
+        set_display (returns the previous value). Display settings belong to the person and persist: change them only when asked.
+        Example: {"action":"find","query":"Hole"}.
         """)]
     public Task<CallToolResult> Ui(
         UiAction action,
-        [Description("For activate/state: window index (1-based), window handle or document handle.")] string? window = null,
-        [Description("For arrange.")] ArrangeStyle? style = null,
-        [Description("For state.")] WindowStateKind? state = null,
-        [Description("For ribbon: environment name (see 'environments'); default: the active one.")] string? environment = null,
-        [Description("For ribbon/tab: tab name or 0-based index.")] string? tab = null,
-        [Description("For find: text of the button (any part of it, any case).")] string? query = null,
-        [Description("For find: maximum number of buttons (default 50).")] int limit = 50,
-        [Description("For set_display: the setting (status_bar, edge_bar, full_screen, startup_screen, recent_files, recent_files_count, theme, left, top, width, height).")] string? name = null,
-        [Description("For set_display: new value (true/false, a number, or for theme light|medium|dark|framed).")] JsonElement? value = null,
+        [Description("activate, state: window index (1-based), window handle or document handle; state: default the main window.")] string? window = null,
+        [Description("arrange: window layout.")] ArrangeStyle? style = null,
+        [Description("state: the window state to set.")] WindowStateKind? state = null,
+        [Description("ribbon, find: environment name (see 'environments'); default: the active one.")] string? environment = null,
+        [Description("ribbon, tab: tab name or 0-based index.")] string? tab = null,
+        [Description("find: text of a button as this Solid Edge shows it, in any language or theme (any part of it, any case).")] string? query = null,
+        [Description("find: maximum number of buttons.")] int limit = 50,
+        [Description("set_display: status_bar, edge_bar, full_screen, startup_screen, recent_files (true/false), recent_files_count, theme (light, medium, dark, framed) or left, top, width, height (pixels, window in the normal state).")] string? name = null,
+        [Description("set_display: new value (true/false, a number, or a theme name).")] JsonElement? value = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_ui";

@@ -541,7 +541,7 @@ public static partial class InspectService
         double[] v = Direction(context, second, "second");
         double cos = Math.Clamp(u.Zip(v, (x, y) => x * y).Sum() / (Geo.Length(u) * Geo.Length(v)), -1, 1);
         double angle = Units.RadToDeg(Math.Acos(cos));
-        return new { angle = Math.Round(angle, 9), supplement = Math.Round(180 - angle, 9), firstDirection = u.Select(Geo.R), secondDirection = v.Select(Geo.R) };
+        return new { angle = Math.Round(angle, 6) + 0.0, supplement = Math.Round(180 - angle, 6) + 0.0, firstDirection = u.Select(Geo.R), secondDirection = v.Select(Geo.R) };
     }
 
     /// <summary>

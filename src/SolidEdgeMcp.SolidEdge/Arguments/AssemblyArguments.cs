@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Gabriel Spoleto Couto
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+
 namespace SolidEdgeMcp.SolidEdge.Arguments;
 
 public enum AssemblyAction
@@ -30,6 +33,13 @@ public enum AssemblyAction
     SetProperty,
     Reorder,
 }
+
+/// <summary>One placement of <c>se_assembly move</c> with 'placements': an occurrence and where it goes.</summary>
+public sealed record OccurrencePlacement(
+    [property: JsonRequired, Description("Occurrence handle.")] string Occurrence,
+    [property: Description("16 numbers (see the 'matrix' argument); instead of origin and angles.")] double[]? Matrix = null,
+    [property: Description("Position [x,y,z] in mm.")] double[]? Origin = null,
+    [property: Description("Rotation angles [ax,ay,az] in degrees.")] double[]? Angles = null);
 
 public enum ReplaceSource
 {
