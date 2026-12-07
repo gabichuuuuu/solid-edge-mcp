@@ -18,14 +18,12 @@ public sealed class SimulationTools(ToolRunner runner)
     [McpServerTool(Name = "se_simulation", Title = "Simulation", Destructive = true, OpenWorld = false)]
     [Description("""
         Finite element studies of a part or sheet metal document, solved by Simcenter Nastran (needs a Solid Edge licence with Simulation). Lengths mm, forces N, pressures and stresses MPa.
-        list (studies: name, type, state, constraints, loads, handle; the constraint and load kinds the licence includes: Simulation Express has fixed, force and pressure, and static and modal studies) | create (type static|modal|buckling, modes for modal and buckling (default 5), bodies default all) |
-        constrain (elements = faces/edges/vertices from se_geometry, constraint fixed|pinned|no_rotation|sliding|cylindrical) |
-        load (elements, load = force (value N; direction [x,y,z], default normal to the face) | pressure (value MPa, presses on the face)) |
-        solve (meshes and solves; static and buckling need a constraint and a load; returns the largest displacement and von Mises stress, the applied load and the reaction (resultants about the origin), the natural frequencies Hz or the buckling load factors) |
-        results (quantity displacement|stress, component magnitude|x|y|z or von_mises|xx|yy|zz|xy|yz|zx, mode for modal and buckling (default 1); min and max; path = .png to save and return the picture of the plot) |
-        close_results (back to the model from the results Solid Edge shows) | delete (study).
-        study = name, index or handle; default the only study. The material needs an elastic modulus and Poisson ratio (and density for modes): se_material apply, folder installation for the libraries of Solid Edge.
-        Example: {"action":"constrain","elements":["face:12"],"constraint":"fixed"}; {"action":"load","elements":["face:15"],"load":"force","value":100,"direction":[0,0,-1]}.
+        list (studies: name, type, state, constraints, loads, handle; and the constraint and load kinds the licence includes: Simulation Express has fixed, force and pressure, and static and modal studies) | create | constrain | load |
+        solve (meshes and solves; static and buckling need a constraint and a load; returns the largest displacement and von Mises stress, the applied load and the reaction (resultants about the origin), the natural frequencies in Hz or the buckling load factors) |
+        results (min and max; with 'path' it also saves and returns the picture of the plot) |
+        close_results (back to the model from the results Solid Edge shows) | delete.
+        The material needs an elastic modulus and Poisson ratio (and density for modes): se_material apply, folder installation for the libraries of Solid Edge.
+        Example: {"action":"load","elements":["face:15"],"load":"force","value":100,"direction":[0,0,-1]}.
         """)]
     public Task<CallToolResult> Simulation(
         SimulationAction action,
@@ -35,14 +33,14 @@ public sealed class SimulationTools(ToolRunner runner)
         [Description("create: body handles to study; default every body of the document.")] string[]? bodies = null,
         [Description("constrain, load: face, edge or vertex handles (se_geometry).")] string[]? elements = null,
         [Description("constrain: the kind of constraint (default fixed).")] SimulationConstraint? constraint = null,
-        [Description("load: the kind of load.")] SimulationLoad? load = null,
-        [Description("load: force N or pressure MPa; always positive.")] double? value = null,
-        [Description("load: direction [x,y,z] of a force.")] double[]? direction = null,
-        [Description("results: what to read (default stress).")] ResultQuantity? quantity = null,
-        [Description("results: the component (default magnitude for displacement, von_mises for stress).")] ResultComponent? component = null,
+        [Description("load: force or pressure.")] SimulationLoad? load = null,
+        [Description("load: force in N or pressure in MPa (pressure presses on the face); always positive.")] double? value = null,
+        [Description("load, force: direction [x,y,z]; default normal to the face.")] double[]? direction = null,
+        [Description("results: displacement or stress (default stress).")] ResultQuantity? quantity = null,
+        [Description("results: magnitude, x, y, z for displacement; von_mises, xx, yy, zz, xy, yz, zx for stress (default magnitude for displacement, von_mises for stress).")] ResultComponent? component = null,
         [Description("results: the mode of a modal or buckling study (1-based, default 1).")] int? mode = null,
         [Description("results: a .png path in an allowed folder to save the picture of the plot and return it.")] string? path = null,
-        [Description("Part or sheet metal document handle; default: the document of the study or elements, or the active one.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_simulation";

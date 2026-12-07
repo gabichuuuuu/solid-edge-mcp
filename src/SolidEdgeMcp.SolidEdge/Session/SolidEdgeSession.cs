@@ -57,10 +57,11 @@ public sealed class SolidEdgeSession : IDisposable
 
     /// <summary>
     /// Runs an operation with Solid Edge. If there is no connection, it attaches to the open instance or
-    /// (if <paramref name="allowStart"/> and the policy allow it) starts one.
+    /// (if <paramref name="allowStart"/> and the policy allow it) starts one. Without one, <paramref name="whenNotRunning"/>
+    /// gives the result instead of the <c>solid_edge_not_running</c> error.
     /// </summary>
     public Task<T> RunAsync<T>(string operation, Func<SeContext, T> work, CancellationToken cancellationToken,
-        bool allowStart = true, TimeSpan? timeout = null)
+        bool allowStart = true, TimeSpan? timeout = null, Func<T>? whenNotRunning = null)
     {
         TimeSpan limit = timeout ?? OperationTimeout;
         if (!_connected && allowStart && _policy.StartSolidEdgeIfNotRunning)
@@ -68,8 +69,11 @@ public sealed class SolidEdgeSession : IDisposable
             limit += StartupTimeout;
         }
 
-        return _dispatcher.InvokeAsync(operation, () => Execute(operation, work, allowStart), limit, cancellationToken);
+        return _dispatcher.InvokeAsync(operation, () => Execute(operation, work, allowStart, whenNotRunning), limit, cancellationToken);
     }
+
+    /// <summary>Has the caller of the call that runs now given up waiting? A long operation checks it between its steps.</summary>
+    public bool CurrentCallAbandoned => _dispatcher.CurrentAbandoned;
 
     /// <summary>
     /// Waits until no call runs in Solid Edge, as after answering the dialog that blocked one; false when one still runs after
@@ -193,9 +197,16 @@ public sealed class SolidEdgeSession : IDisposable
     public Task DisconnectAsync(CancellationToken cancellationToken) =>
         _dispatcher.InvokeAsync("disconnect", () => Reset("the server disconnected from Solid Edge"), OperationTimeout, cancellationToken);
 
-    private T Execute<T>(string operation, Func<SeContext, T> work, bool allowStart)
+    private T Execute<T>(string operation, Func<SeContext, T> work, bool allowStart, Func<T>? whenNotRunning)
     {
-        Application app = TryGetApplication(allowStart) ?? throw new ToolException(
+        Application? connected = TryGetApplication(allowStart);
+        OperationTiming.Current?.Connected();
+        if (connected is null && whenNotRunning is not null)
+        {
+            return whenNotRunning();
+        }
+
+        Application app = connected ?? throw new ToolException(
             "solid_edge_not_running",
             "Solid Edge is not running.",
             _policy.StartSolidEdgeIfNotRunning

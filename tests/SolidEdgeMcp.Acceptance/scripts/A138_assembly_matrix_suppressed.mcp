@@ -1,0 +1,167 @@
+# A138: se_assembly placement by matrix (move with matrix and placements), list with matrices and paged before describing, delete of suppressed components (by handle and allSuppressed).
+# Parts of its own: a 40x20x10 box (8000 mm3, centre of volume (20,10,5)) and a pin of diameter 10 x 30.
+@pb = se_documents {"action":"new","kind":"part"}
+@bs = se_sketch {"action":"create","plane":"1"}
+se_sketch {"action":"rectangle","sketch":"{{bs.sketch}}","points":[0,0,40,20]}
+se_sketch {"action":"close","sketch":"{{bs.sketch}}"}
+@be = se_extrude {"sketch":"{{bs.sketch}}","distance":10}
+?= be.volume 8000 0.01
+se_documents {"action":"save_as","path":"{{work}}\\a138_box.par","overwrite":true}
+se_documents {"action":"close","document":"{{pb.handle}}","saveChanges":false}
+@pp = se_documents {"action":"new","kind":"part"}
+@ps = se_sketch {"action":"create","plane":"1"}
+se_sketch {"action":"circle","sketch":"{{ps.sketch}}","center":[0,0],"radius":5}
+se_sketch {"action":"close","sketch":"{{ps.sketch}}"}
+@pe = se_extrude {"sketch":"{{ps.sketch}}","distance":30}
+?= pe.volume 2356.194 0.01
+se_documents {"action":"save_as","path":"{{work}}\\a138_pin.par","overwrite":true}
+se_documents {"action":"close","document":"{{pp.handle}}","saveChanges":false}
+# Two free boxes. list matrices: the 16 values by rows, translation in mm; without it, no matrix field.
+@a = se_documents {"action":"new","kind":"assembly"}
+@b1 = se_assembly {"action":"insert","path":"{{work}}\\a138_box.par","ground":false}
+@b2 = se_assembly {"action":"insert","path":"{{work}}\\a138_box.par","origin":[100,0,0],"ground":false}
+@lp = se_assembly {"action":"list"}
+?= lp.count 2
+?! lp.occurrences[0].matrix
+@l0 = se_assembly {"action":"list","matrices":true}
+?= l0.count 2
+?= l0.occurrences[1].matrix[0] 1
+?= l0.occurrences[1].matrix[5] 1
+?= l0.occurrences[1].matrix[10] 1
+?= l0.occurrences[1].matrix[12] 100
+?= l0.occurrences[1].matrix[13] 0
+?= l0.occurrences[1].matrix[15] 1
+# Refused before anything is written: wrong length, scale, mirror, a projective column, matrix with delta
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0]}
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[2,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[1,0,0,0.5,0,1,0,0,0,0,1,0,0,0,0,1]}
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"delta":[1,0,0]}
+# Place box 1 turned 90 degrees about Z at (200,50,0): local (20,10,5) goes to (190,70,5). With box 2 (centre (120,10,5)) the assembly centre of volume is (155,40,5) and its volume 16000.
+@m1 = se_assembly {"action":"move","occurrence":"{{b1.handle}}","matrix":[0,1,0,0,-1,0,0,0,0,0,1,0,200,50,0,1]}
+?= m1.origin[0] 200
+?= m1.origin[1] 50
+?= m1.angles[2] 90
+@l1 = se_assembly {"action":"list","matrices":true}
+?= l1.occurrences[0].matrix[1] 1
+?= l1.occurrences[0].matrix[4] -1
+?= l1.occurrences[0].matrix[12] 200
+?= l1.occurrences[0].matrix[13] 50
+@ph = se_physical {}
+?= ph.volume 16000 0.01
+?= ph.centerOfVolume[0] 155 0.01
+?= ph.centerOfVolume[1] 40 0.01
+?= ph.centerOfVolume[2] 5 0.01
+# A matrix read from list goes back unchanged; a rotation typed with 6 decimals (45 degrees) is accepted
+@rt = se_assembly {"action":"move","occurrence":"{{b2.handle}}","matrix":{{l1.occurrences[1].matrix}}}
+?= rt.origin[0] 100
+?= rt.angles[2] 0
+@m45 = se_assembly {"action":"move","occurrence":"{{b2.handle}}","matrix":[0.707107,0.707107,0,0,-0.707107,0.707107,0,0,0,0,1,0,100,0,0,1]}
+?= m45.angles[2] 45 0.001
+# A grounded occurrence moves too (grounding fixes it where it is, it does not lock the placement)
+@g = se_assembly {"action":"insert","path":"{{work}}\\a138_pin.par","origin":[0,200,0]}
+?= g.grounded true
+@mg = se_assembly {"action":"move","occurrence":"{{g.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,250,0,1]}
+?= mg.grounded true
+?= mg.origin[1] 250
+# A pin sitting on a grounded box through a planar relation: its z is held, x and y are free
+@b3 = se_assembly {"action":"insert","path":"{{work}}\\a138_box.par","origin":[0,300,0]}
+@p1 = se_assembly {"action":"insert","path":"{{work}}\\a138_pin.par","origin":[0,300,50],"ground":false}
+@fb = se_geometry {"action":"faces","source":"{{b3.handle}}","direction":[0,0,1]}
+@fp = se_geometry {"action":"faces","source":"{{p1.handle}}","direction":[0,0,-1]}
+@r1 = se_relations {"action":"add","type":"planar","occurrence1":"{{p1.handle}}","element1":"{{fp.items[0].handle}}","occurrence2":"{{b3.handle}}","element2":"{{fb.items[0].handle}}"}
+?= r1.relations[0].status solved
+?= r1.occurrence.origin[2] 10
+# placements: one invalid entry (15 numbers) changes nothing; the same occurrence twice; placements with another target; empty list
+! [invalid_argument] se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]},{"occurrence":"{{b2.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0]}]}
+! [invalid_argument] se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}","origin":[1,2,3]},{"occurrence":"{{b1.handle}}","origin":[4,5,6]}]}
+! [invalid_argument] se_assembly {"action":"move","occurrence":"{{b1.handle}}","placements":[{"occurrence":"{{b2.handle}}","origin":[1,2,3]}]}
+! [invalid_argument] se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}"}]}
+! [invalid_argument] se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"origin":[1,2,3]}]}
+@l2 = se_assembly {"action":"list","matrices":true}
+?= l2.occurrences[0].matrix[12] 200
+?= l2.occurrences[0].matrix[13] 50
+# placements: the second entry fails when it is written (the pin cannot leave its box), so the first, already written, goes back
+! [occurrence_held] se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,260,0,0,1]},{"occurrence":"{{p1.handle}}","origin":[0,300,60]}]}
+@l3 = se_assembly {"action":"list","matrices":true}
+?= l3.occurrences[0].matrix[0] 0
+?= l3.occurrences[0].matrix[1] 1
+?= l3.occurrences[0].matrix[12] 200
+?= l3.occurrences[0].matrix[13] 50
+# placements: several at once, by matrix and by origin and angles (the pin slides along its box)
+@pm = se_assembly {"action":"move","placements":[{"occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,20,30,1]},{"occurrence":"{{b2.handle}}","origin":[300,0,0],"angles":[0,0,90]},{"occurrence":"{{p1.handle}}","origin":[20,305,10]}]}
+?= pm.placed 3
+?= pm.occurrences[0].origin[2] 30
+?= pm.occurrences[1].angles[2] 90
+?= pm.occurrences[2].origin[0] 20
+@l4 = se_assembly {"action":"list","matrices":true}
+?= l4.occurrences[0].matrix[12] 10
+?= l4.occurrences[0].matrix[13] 20
+?= l4.occurrences[0].matrix[14] 30
+?= l4.occurrences[1].matrix[1] 1
+?= l4.occurrences[1].matrix[12] 300
+# placements: a later write carries an earlier one along (the pin follows its box), so every entry goes back, also the one written after the box
+! [occurrence_held] se_assembly {"action":"move","placements":[{"occurrence":"{{p1.handle}}","origin":[40,310,10]},{"occurrence":"{{b3.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,300,20,1]},{"occurrence":"{{b1.handle}}","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,70,20,30,1]}]}
+@l5 = se_assembly {"action":"list","matrices":true}
+?= l5.occurrences[0].matrix[12] 10
+?= l5.occurrences[0].matrix[13] 20
+?= l5.occurrences[3].matrix[13] 300
+?= l5.occurrences[3].matrix[14] 0
+?= l5.occurrences[4].matrix[12] 20
+?= l5.occurrences[4].matrix[13] 305
+?= l5.occurrences[4].matrix[14] 10
+# Suppressed components: three pins; list keeps them at the end and pages before describing
+@p2 = se_assembly {"action":"insert","path":"{{work}}\\a138_pin.par","origin":[100,100,0],"ground":false}
+@p3 = se_assembly {"action":"insert","path":"{{work}}\\a138_pin.par","origin":[200,100,0],"ground":false}
+@p4 = se_assembly {"action":"insert","path":"{{work}}\\a138_pin.par","origin":[300,100,0],"ground":false}
+@s2 = se_assembly {"action":"suppress","occurrence":"{{p2.handle}}"}
+@s3 = se_assembly {"action":"suppress","occurrence":"{{p3.handle}}"}
+@s4 = se_assembly {"action":"suppress","occurrence":"{{p4.handle}}"}
+@ls1 = se_assembly {"action":"list"}
+?= ls1.count 8
+?= ls1.returned 8
+@pg1 = se_assembly {"action":"list","offset":4,"limit":2}
+?= pg1.count 8
+?= pg1.returned 2
+?= pg1.more true
+?= pg1.occurrences[1].suppressed true
+@pg2 = se_assembly {"action":"list","offset":7,"limit":5}
+?= pg2.returned 1
+?= pg2.more false
+?= pg2.occurrences[0].suppressed true
+# delete: allSuppressed with an occurrence is refused; a suppressed handle deletes that component; a deleted handle expires
+! [invalid_argument] se_assembly {"action":"delete","occurrence":"{{b1.handle}}","allSuppressed":true}
+@d4 = se_assembly {"action":"delete","occurrence":"{{s4.handle}}"}
+?~ d4.deleted a138_pin.par
+?= d4.suppressed true
+! [handle_expired] se_assembly {"action":"unsuppress","occurrence":"{{s4.handle}}"}
+@ls2 = se_assembly {"action":"list"}
+?= ls2.count 7
+@da = se_assembly {"action":"delete","allSuppressed":true}
+?= da.count 2
+?= da.remaining 0
+?~ da.names a138_pin.par
+! [handle_expired] se_assembly {"action":"unsuppress","occurrence":"{{s2.handle}}"}
+@ls3 = se_assembly {"action":"list"}
+?= ls3.count 5
+?= ls3.more false
+# Nothing left to delete: count 0; and the occurrence delete still works
+@d0 = se_assembly {"action":"delete","allSuppressed":true}
+?= d0.count 0
+@dp = se_assembly {"action":"delete","occurrence":"{{p1.handle}}"}
+?~ dp.deleted a138_pin.par
+@ls4 = se_assembly {"action":"list"}
+?= ls4.count 4
+# Recursive list: bundle two boxes into a subassembly; its rows are named with the path and a page can start inside them
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a138_asm_{{run}}.asm","overwrite":true}
+@bu = se_assembly {"action":"bundle","occurrences":["{{b1.handle}}","{{b2.handle}}"],"path":"{{work}}\\runs\\a138_sub_{{run}}.asm"}
+@lr = se_assembly {"action":"list","recursive":true}
+?= lr.count 5
+@lt = se_assembly {"action":"list","recursive":true,"offset":3,"limit":2}
+?= lt.count 5
+?= lt.returned 2
+?= lt.more false
+?= lt.occurrences[0].nested true
+?~ lt.occurrences[0].name /a138_box.par:
+?= lt.occurrences[1].nested true
+se_documents {"action":"close","document":"{{a.handle}}","saveChanges":false}

@@ -27,7 +27,7 @@ se_documents {"action":"close","document":"{{a.handle}}","saveChanges":false}
 @hs = se_drawing_view {"action":"set_display","view":"{{p.view.handle}}","property":"ShowHiddenEdges","value":true}
 ?= hs.edges.after.Visible 4
 ?= hs.edges.after.Hidden 2
-@pd = se_drawing_view {"action":"display","view":"{{p.view.handle}}"}
+@pd = se_drawing_view {"action":"display","view":"{{p.view.handle}}","detail":"full"}
 ?= pd.members[0].type part
 ?= pd.edges.Hidden 2
 ?= pd.graphics.lines 6

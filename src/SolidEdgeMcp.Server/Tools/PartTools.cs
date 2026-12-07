@@ -15,128 +15,110 @@ namespace SolidEdgeMcp.Server.Tools;
 [McpServerToolType]
 public sealed class PartTools(ToolRunner runner)
 {
-    private const string VerifiedNote = "Verified like se_extrude: a feature that fails or has no effect is deleted and reported as an error.";
-
     [McpServerTool(Name = "se_hole", Title = "Hole", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Holes at points of a plane, in one call (no sketch needed). plane: '1' XY, '2' YZ, '3' XZ, or a refplane / planar face handle (e.g. the face to drill); centers [x1,y1,z1,x2,y2,z2,...] in mm, model coordinates, projected onto the plane.
-        type: simple (diameter) | counterbore (counterboreDiameter, counterboreDepth) | countersink (countersinkDiameter, countersinkAngle, default 90) | tapped (thread 'M6' or 'M10x1.25'; cut at the tap drill 'diameter', default nominal - pitch, with the thread stored as hole data: cosmetic thread).
-        extent: through_all (default) | through_next | finite (depth). direction: auto (on a face: into the material; on a plane: tries the normal, then the other side) | normal | reverse.
-        Creates one Hole feature per centre ('feature' is the first, 'features' lists all when there are several); if any hole fails, the ones made in the same call are deleted too.
-        {{VerifiedNote}}
+    [Description("""
+        Holes at points of a plane in one call, no sketch needed. Creates one Hole feature per centre ('feature' is the first, 'features' lists all when there are several); if one fails, the holes made in the same call are deleted too.
+        tapped: cut at the tap drill, with the thread stored as hole data (a cosmetic thread).
+        direction auto: on a face, into the material; on a plane, it tries the normal, then the other side.
         Example: {"plane":"face:12","centers":[10,10,20, 90,10,20],"diameter":6.6}.
         """)]
     public Task<CallToolResult> Hole(
-        [Description("Plane: '1'-'3', refplane handle or planar face handle.")] string plane,
-        [Description("Hole centres [x1,y1,z1,x2,y2,z2,...] in mm, model coordinates.")] double[] centers,
-        [Description("Hole diameter in mm (tapped: tap drill diameter, optional).")] double? diameter = null,
+        [Description("'xy', 'yz', 'xz' (or '1'-'3' in the template's order), or a refplane or planar face handle (e.g. the face to drill).")] string plane,
+        [Description("Hole centres [x1,y1,z1,x2,y2,z2,...] in mm, model coordinates, projected onto the plane.")] double[] centers,
+        [Description("Hole diameter in mm. tapped: the tap drill (default: nominal diameter minus pitch).")] double? diameter = null,
         HoleType type = HoleType.Simple,
-        [Description("Counterbore diameter in mm.")] double? counterboreDiameter = null,
-        [Description("Counterbore depth in mm.")] double? counterboreDepth = null,
-        [Description("Countersink diameter in mm.")] double? countersinkDiameter = null,
-        [Description("Countersink included angle in degrees (default 90).")] double countersinkAngle = 90,
-        [Description("Tapped holes: metric thread such as 'M6' or 'M10x1.25'.")] string? thread = null,
+        [Description("counterbore: diameter in mm.")] double? counterboreDiameter = null,
+        [Description("counterbore: depth in mm.")] double? counterboreDepth = null,
+        [Description("countersink: diameter in mm.")] double? countersinkDiameter = null,
+        [Description("countersink: included angle in degrees.")] double countersinkAngle = 90,
+        [Description("tapped: metric thread such as 'M6' or 'M10x1.25'.")] string? thread = null,
         SimpleExtent extent = SimpleExtent.ThroughAll,
-        [Description("For extent 'finite': depth in mm.")] double? depth = null,
+        [Description("extent finite: depth in mm.")] double? depth = null,
         HoleDirection direction = HoleDirection.Auto,
-        [Description("Document handle; default: the plane's document or the active one.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_hole", Snake(type), c => FeatureService.Hole(c, document, new HoleSpec(plane, centers, diameter, type,
             counterboreDiameter, counterboreDepth, countersinkDiameter, countersinkAngle, thread, extent, depth, direction)),
             cancellationToken);
 
     [McpServerTool(Name = "se_pattern", Title = "Pattern / mirror", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Copies features. rectangular: on 'plane' along its x/y axes, countX/countY occurrences (including the original) every spacingX/spacingY mm |
-        circular: 'count' occurrences around the normal of 'plane' through 'center' [x,y,z] (mm, model coordinates, default origin), spread over 'angle' degrees (360 = full circle) |
-        mirror: symmetric copy about 'plane' |
-        curve: 'count' occurrences every 'spacing' mm along an open edge ('curve', from se_geometry edges or a se_curve), from the original towards the edge end ('reverse': towards its start; se_geometry shows each edge's start and end).
-        fill: copies on a grid from the original, spacingX by spacingY mm (default spacingX), wherever a node falls inside 'region' (a closed sketch on the features' plane); stagger = mm every other row shifts; angle = turn of the grid in degrees.
-        table (pattern by table): a copy at each of 'offsets' [dx1,dy1,dz1, ...] mm from the original, along the part's base axes; no Excel needed.
-        features: handles from se_feature_tree or from the tool that created them; or construction geometry (se_surface, se_curve, construction bodies from se_body list, or their faces), copied as new construction bodies with mirror or curve.
-        part: true (curve only, no features): copies the whole part, every design body, along the curve.
-        {{VerifiedNote}}
+    [Description("""
+        Copies features as a pattern. type: rectangular | circular | mirror | curve (along an open edge, from the original towards its end) | fill (a grid of copies inside a closed sketch) | table (a copy at each offset from the original, along the part's base axes; no Excel needed).
+        features: handles from se_feature_tree or from the tool that created them. Construction geometry (se_surface, se_curve, construction bodies from se_body list, or their faces) is copied as new construction bodies with mirror or curve.
+        curve with part: copies the whole part, every design body, along the curve.
         """)]
     public Task<CallToolResult> Pattern(
         PatternType type,
         [Description("Feature handles to copy, or construction geometry (surfaces, curves, construction bodies, faces of them: mirror and curve only). Not used with part.")] string[]? features = null,
-        [Description("Layout plane (rectangular/circular, normally the features' sketch plane) or mirror plane: '1'-'3', refplane or planar face handle. Not used by curve.")] string? plane = null,
-        [Description("Rectangular: occurrences along x (default 1).")] int countX = 1,
-        [Description("Rectangular: occurrences along y (default 1).")] int countY = 1,
-        [Description("Rectangular, fill: spacing along x in mm.")] double? spacingX = null,
-        [Description("Rectangular, fill: spacing along y in mm.")] double? spacingY = null,
-        [Description("Circular, curve: number of occurrences including the original.")] int count = 0,
-        [Description("Circular: total angle in degrees (default 360); fill: turn of the grid in degrees (360 = none).")] double angle = 360,
-        [Description("Circular: axis point [x,y,z] in mm, model coordinates (default origin).")] double[]? center = null,
-        [Description("Curve: handle of the open edge to follow.")] string? curve = null,
-        [Description("Curve: distance between occurrences in mm, measured along the edge.")] double? spacing = null,
-        [Description("Curve: copies towards the start of the edge instead of its end.")] bool reverse = false,
-        [Description("Curve: copy the whole part (every design body) instead of features.")] bool part = false,
-        [Description("Fill: closed sketch handle whose outline the copies fill.")] string? region = null,
-        [Description("Fill: shift in mm of every other row (staggered grid).")] double? stagger = null,
-        [Description("Table: offsets of the copies from the original, [dx1,dy1,dz1, dx2,...] in mm.")] double[]? offsets = null,
-        [Description("Document handle; default: the features' document.")] string? document = null,
+        [Description("rectangular, circular: layout plane, normally the features' sketch plane; mirror: mirror plane. '1'-'3', refplane or planar face handle.")] string? plane = null,
+        [Description("rectangular: occurrences along x, including the original.")] int countX = 1,
+        [Description("rectangular: occurrences along y, including the original.")] int countY = 1,
+        [Description("rectangular, fill: spacing along x in mm.")] double? spacingX = null,
+        [Description("rectangular, fill: spacing along y in mm (fill: default spacingX).")] double? spacingY = null,
+        [Description("circular, curve: number of occurrences including the original.")] int count = 0,
+        [Description("circular: total angle in degrees (360 = full circle); fill: turn of the grid in degrees (360 = none).")] double angle = 360,
+        [Description("circular: axis point [x,y,z] in mm, model coordinates (default origin).")] double[]? center = null,
+        [Description("curve: handle of the open edge to follow (se_geometry edges, which shows each edge's start and end, or se_curve).")] string? curve = null,
+        [Description("curve: distance between occurrences in mm, measured along the edge.")] double? spacing = null,
+        [Description("curve: copy towards the start of the edge instead of its end.")] bool reverse = false,
+        [Description("curve: copy the whole part (every design body) instead of features.")] bool part = false,
+        [Description("fill: closed sketch handle on the features' plane; copies go on a grid wherever a node falls inside it.")] string? region = null,
+        [Description("fill: shift in mm of every other row (staggered grid).")] double? stagger = null,
+        [Description("table: offsets of the copies from the original, [dx1,dy1,dz1, dx2,...] in mm.")] double[]? offsets = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_pattern", Snake(type), c => FeatureService.Pattern(c, document,
             new PatternSpec(features, type, plane, countX, countY, spacingX, spacingY, count, angle, center, curve, spacing, reverse, part, region, stagger, offsets)), cancellationToken);
 
     [McpServerTool(Name = "se_shell", Title = "Shell (thin wall)", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Hollows the part with a common wall thickness (mm). openFaces: faces removed to open the shell (se_geometry faces); none = closed hollow body.
-        side: inside (default, keeps the outer size) | outside. {{VerifiedNote}}
-        """)]
+    [Description("Hollows the part with a common wall thickness. side inside keeps the outer size.")]
     public Task<CallToolResult> Shell(
         [Description("Wall thickness in mm.")] double thickness,
-        [Description("Face handles to remove (open faces).")] string[]? openFaces = null,
+        [Description("Faces removed to open the shell (se_geometry faces); none = a closed hollow body.")] string[]? openFaces = null,
         ShellSide side = ShellSide.Inside,
-        [Description("Document handle; default: the faces' document or the active one.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_shell", Snake(side), c => FeatureService.Shell(c, document, thickness, openFaces, side), cancellationToken);
 
     [McpServerTool(Name = "se_draft", Title = "Draft", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Tilts faces by an angle (degrees) about their intersection with a neutral plane ('1'-'3', refplane or planar face handle), e.g. for moulding.
-        direction: normal (default: the part narrows towards the plane normal, i.e. it is pulled out along the normal) | reverse (it widens towards the normal). {{VerifiedNote}}
-        """)]
+    [Description("Tilts faces about their intersection with a neutral plane, e.g. for moulding. direction normal: the part narrows towards the plane normal (it is pulled out along the normal); reverse: it widens towards it.")]
     public Task<CallToolResult> Draft(
-        [Description("Neutral plane.")] string plane,
+        [Description("Neutral plane: '1'-'3', refplane or planar face handle.")] string plane,
         [Description("Face handles to tilt.")] string[] faces,
         [Description("Draft angle in degrees (0 < angle < 90).")] double angle,
         DraftDirection direction = DraftDirection.Normal,
-        [Description("Document handle; default: the faces' document.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_draft", "add", c => FeatureService.Draft(c, document, plane, faces, angle, direction), cancellationToken);
 
     [McpServerTool(Name = "se_loft_sweep", Title = "Loft / sweep / helix", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Solid through sections drawn with se_sketch (each closed with 'close'): operation add (protrusion; also the first feature of a part) or cut (cutout).
-        loft: blends 'sketches' (>= 2 sections on different planes, in order); 'origins' [x1,y1,x2,y2,...] (mm, each sketch's own x/y) picks the matching start point of each section to control twist (default: first vertex of each section; a circle starts at +x).
-        sweep: moves 'sketches' (>= 1 sections) along 'path' (a sketch with a chain of lines/arcs closed with 'close', open: true for an open chain, a 3D curve from se_curve or a 3D sketch from se_sketch3d; the section usually lies on a plane across the path start).
-        helix: coils one section around 'axis' (se_sketch 'axis' on a line of the same sketch, before 'close'); give two of pitch (mm), turns and height (mm); it starts at the section and rises towards the end point of the axis line; hand right (default) | left; taper (degrees) makes it conical, positive widens towards the end.
-        wall (add): a thin wall of that thickness in mm along the sections instead of a solid (a pipe from a swept circle); wallSide inside | outside | symmetric; endCaps closes both ends.
-        tube: no sketches; a circle of outerDiameter (with wall: a pipe of that wall) on a plane normal to the start of 'path' (a sketch chain of lines and arcs, a curve or a 3D sketch), swept along it; expectedVolume = section area x path length.
-        solid: no sketches; moves 'tool' (a closed construction body: se_surface with endCaps) along 'path' (a sketch chain from the tool) and adds or cuts the volume it sweeps.
-        {{VerifiedNote}} The sketches are kept if it fails.
-        Example: {"action":"loft","sketches":["sketch:3","sketch:7"]}; {"action":"helix","sketches":["sketch:2"],"axis":"axis:4","pitch":8,"turns":5}.
+    [Description("""
+        Solid through sections drawn with se_sketch (each closed with close), as a protrusion (add; also the first feature of a part) or a cutout (cut). The sketches are kept if it fails.
+        loft: blends 'sketches' (two or more, on different planes, in order).
+        sweep: moves 'sketches' along 'path'; the section usually lies on a plane across the path start.
+        helix: coils one section around 'axis'; give two of pitch, turns and height. It starts at the section and rises towards the end point of the axis line.
+        tube: no sketches; a circle of outerDiameter on a plane normal to the start of 'path', swept along it (with wall: a pipe); expectedVolume = section area x path length.
+        solid: no sketches; moves a closed construction body 'tool' along 'path' and adds or cuts the volume it sweeps.
+        Example: {"action":"helix","sketches":["sketch:2"],"axis":"axis:4","pitch":8,"turns":5}.
         """)]
     public Task<CallToolResult> LoftSweep(
         SweepAction action,
-        [Description("Closed section sketch handles, in order (not for tube).")] string[]? sketches = null,
+        [Description("loft, sweep, helix: closed section sketch handles, in order.")] string[]? sketches = null,
         FeatureOperation operation = FeatureOperation.Add,
-        [Description("Sweep: path sketch handle, a curve handle from se_curve or a 3D sketch handle from se_sketch3d.")] string? path = null,
-        [Description("Loft/sweep: start point of each section [x1,y1,x2,y2,...] in mm, sketch coordinates.")] double[]? origins = null,
-        [Description("Helix: axis handle from se_sketch 'axis'.")] string? axis = null,
-        [Description("Helix: pitch in mm (rise per turn).")] double? pitch = null,
-        [Description("Helix: number of turns.")] double? turns = null,
-        [Description("Helix: height in mm.")] double? height = null,
+        [Description("sweep, tube, solid: a sketch chain of lines and arcs (closed with close, or open: true for an open chain), a curve from se_curve or a 3D sketch from se_sketch3d; solid: a sketch chain from the tool.")] string? path = null,
+        [Description("loft, sweep: start point of each section [x1,y1,x2,y2,...] in mm, in each sketch's own x/y, to control twist (default: the first vertex of each section; a circle starts at +x).")] double[]? origins = null,
+        [Description("helix: axis handle from se_sketch axis, on a line of the same sketch, set before close.")] string? axis = null,
+        [Description("helix: pitch in mm (rise per turn).")] double? pitch = null,
+        [Description("helix: number of turns.")] double? turns = null,
+        [Description("helix: height in mm.")] double? height = null,
         HelixHand hand = HelixHand.Right,
-        [Description("Helix: taper angle in degrees for a conical helix, positive widens towards the end, negative narrows.")] double? taper = null,
+        [Description("helix: taper angle in degrees for a conical helix, positive widens towards the end, negative narrows.")] double? taper = null,
         [Description("tube: outer diameter in mm.")] double? outerDiameter = null,
-        [Description("add: thin wall thickness in mm (omitted = solid); tube: the pipe wall (omitted = a solid rod).")] double? wall = null,
-        [Description("wall: inside (default) | outside | symmetric of the section lines.")] WallSide wallSide = WallSide.Inside,
+        [Description("add: thin wall of that thickness in mm along the sections instead of a solid (a pipe from a swept circle); tube: the pipe wall (omitted = a solid rod).")] double? wall = null,
+        [Description("wall: which side of the section lines the wall grows.")] WallSide wallSide = WallSide.Inside,
         [Description("wall: close both ends with caps of the wall thickness.")] bool endCaps = false,
-        [Description("solid: the tool, a closed construction surface or body handle (se_surface, se_body list).")] string? tool = null,
-        [Description("Document handle; default: the sketches' document.")] string? document = null,
+        [Description("solid: the tool, a closed construction surface or body handle (se_surface with endCaps, se_body list).")] string? tool = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_loft_sweep", Snake(action), c => action == SweepAction.Tube
             ? FeatureService.Tube(c, document, path, outerDiameter, wall, operation)
@@ -147,38 +129,29 @@ public sealed class PartTools(ToolRunner runner)
                     wall is { } thickness ? new ThinWallSpec(thickness, wallSide, endCaps) : null, taper)), cancellationToken);
 
     [McpServerTool(Name = "se_part_feature", Title = "Rib / thicken / mirror body / face edits / split and unite bodies / slot / web network / lip / scale / copy part / welds", Destructive = true, OpenWorld = false)]
-    [Description($$"""
+    [Description("""
         Other part features (ordered modelling). Lengths in mm.
-        rib: sketch = an open chain (se_sketch close open:true) across the part; thickness; side; depth |
-        thicken: faces, thickness; side |
-        mirror_body: a mirrored copy about 'plane'.
-        split: 'plane' cuts the body (or 'bodies') into design bodies | cut_by_plane: removes the 'side' of 'plane' | unite: 'bodies' into one (default all); more in se_body.
-        Direct edits (also imported parts): delete_faces (healed) | delete_holes (diameter: holes up to it) | delete_rounds (round faces) | delete_region (edges = closed loop, faces = [one face inside]) | offset_faces (distance, positive adds; moves planar faces) | replace_faces (onto replaceWith: plane, surface or face) | rotate_faces (faces = [planar face], edges = [pivot edge], angle) | redefine_faces (adjacent faces into one B-spline) | resize_holes (hole faces, diameter) | resize_rounds (round faces, radius) | radiate (synchronous: 'distance' added to the radius of round faces; coaxial).
-        normal_protrusion | normal_cutout: 'edges' of closed curves on faces (se_curve project/wrap) raised or recessed by 'distance' (side).
-        slot: sketch = an open path (lines, arcs) on a plane or face; width; rounded ends or squareEnds; through, or depth; optional counterbore |
-        web_network: sketch = open lines across a shelled part; thickness; walls to the next face, or depth |
-        lip: edges = a chain of rim edges (outer edges of a shelled part's open face), width, height |
-        scale_body: scale = one factor or three (x, y, z) about the origin (first body).
-        copy_part: path = a saved .par/.psm copied in (base body of an empty part, else united); scale, mirror plane.
-        fillet_weld (parts): a bead body between 'faces' and 'targetFaces' meeting along an edge; leg, leg2 (mm).
-        label_weld (parts): marks 'edges' as welded, no bead; optional symbol.
-        {{VerifiedNote}}
-        Example: {"action":"rib","sketch":"sketch:6","thickness":6}; {"action":"scale_body","scale":[2]}.
+        Features: rib (sketch: open chain across the part, se_sketch close open:true) | thicken (faces) | slot (sketch: open path of lines and arcs on a plane or face) | web_network (sketch: open lines across a shelled part) | lip (chain of rim edges, e.g. the open face of a shelled part) | mirror_body (a mirrored copy about plane).
+        Bodies: split (plane cuts the body, or bodies, into design bodies) | cut_by_plane (removes the side of plane) | unite (bodies into one, default all) | scale_body (about the origin, first body) | copy_part (a saved .par/.psm copied in: base body of an empty part, else united); more in se_body.
+        Direct edits (also imported parts): delete_faces (healed) | delete_holes | delete_rounds | delete_region | offset_faces (moves planar faces) | replace_faces | rotate_faces | redefine_faces (adjacent faces into one B-spline) | resize_holes | resize_rounds | radiate (synchronous).
+        On curves: normal_protrusion | normal_cutout raise or recess closed curves on faces (se_curve project/wrap) by distance.
+        Welds (parts): fillet_weld (a bead body between faces and targetFaces that meet along an edge) | label_weld (marks edges as welded, no bead).
+        Example: {"action":"rib","sketch":"sketch:6","thickness":6}.
         """)]
     public Task<CallToolResult> PartFeature(
         PartFeatureAction action,
-        [Description("thicken, delete_faces, delete_rounds, offset_faces, replace_faces, rotate_faces, redefine_faces (two or more that touch), resize_holes, resize_rounds: face handles; fillet_weld: the base faces; lip: [the rim face] when it is not the smaller face of the first edge.")] string[]? faces = null,
+        [Description("thicken, delete_faces, delete_rounds, offset_faces, replace_faces, redefine_faces (two or more that touch), resize_holes, resize_rounds: face handles; rotate_faces: [one planar face]; radiate: round faces (cylinders, cones, spheres, tori; not planar faces or faces of a hole feature); delete_region: [one face inside the loop]; fillet_weld: the base faces; lip: [the rim face] when it is not the smaller face of the first edge.")] string[]? faces = null,
         [Description("rib, slot, web_network: open sketch handle.")] string? sketch = null,
         [Description("rib, thicken, web_network: thickness in mm.")] double? thickness = null,
-        [Description("rib: auto = symmetric | normal | reverse (thickness to one side of the sketch plane); thicken: auto = the side that adds material | normal | reverse; normal_protrusion, normal_cutout: auto = inside the curves | reverse = outside; cut_by_plane: normal | reverse = the side removed.")] PartFeatureSide side = PartFeatureSide.Auto,
-        [Description("mirror_body: mirror plane ('1'-'3', refplane or planar face handle); split: the cutting reference plane; copy_part: optional mirror reference plane.")] string? plane = null,
+        [Description("rib: auto = symmetric | normal | reverse (thickness to one side of the sketch plane); thicken: auto = the side that adds material; normal_protrusion, normal_cutout: auto = inside the curves, reverse = outside; cut_by_plane: the side removed.")] PartFeatureSide side = PartFeatureSide.Auto,
+        [Description("mirror_body: mirror plane ('1'-'3', refplane or planar face handle); split: the cutting reference plane; cut_by_plane: the cutting plane; copy_part: optional mirror reference plane.")] string? plane = null,
         [Description("rib, web_network: finite depth in mm (default: up to the part or the next face); slot: depth in mm (default: through the part).")] double? depth = null,
-        [Description("offset_faces: distance in mm along the face normals (positive outwards adds material, negative inwards); normal_protrusion, normal_cutout: height or depth in mm; radiate: mm added to the radius (negative: smaller).")] double? distance = null,
+        [Description("offset_faces: distance in mm along the face normals (positive outwards adds material, negative inwards); normal_protrusion, normal_cutout: height or depth in mm; radiate: mm added to the radius of the round faces (negative: smaller).")] double? distance = null,
         [Description("delete_holes: largest hole diameter to delete; resize_holes: new diameter (mm).")] double? diameter = null,
         [Description("resize_rounds: new radius in mm.")] double? radius = null,
         [Description("slot, lip: width in mm.")] double? width = null,
         [Description("lip: height in mm.")] double? height = null,
-        [Description("delete_region: the closed loop of edges around the region; rotate_faces: [the edge to turn about]; lip: edge handles of the rim; label_weld: the welded edges; normal_protrusion, normal_cutout: the edges of the curves (se_geometry edges with source = the curve).")] string[]? edges = null,
+        [Description("delete_region: the closed loop of edges around the region; rotate_faces: [a straight edge of that face, the pivot]; lip: edge handles of the rim; label_weld: the welded edges; normal_protrusion, normal_cutout: the edges of the curves (se_geometry edges with source = the curve).")] string[]? edges = null,
         [Description("slot: square ends instead of rounded (rounded ends extend the path by half the width).")] bool squareEnds = false,
         [Description("slot: counterbore at the top of the slot, [total width, depth] in mm (wider than the slot).")] double[]? counterbore = null,
         [Description("scale_body, copy_part: one factor or three (x, y, z), e.g. [2] or [1, 1, 0.5].")] double[]? scale = null,
@@ -190,98 +163,89 @@ public sealed class PartTools(ToolRunner runner)
         [Description("fillet_weld: leg in mm on the target faces (default leg).")] double? leg2 = null,
         [Description("rotate_faces: angle in degrees about the edge, positive turns the face outwards (adds material).")] double? angle = null,
         [Description("label_weld: weld symbol type (omitted = a label without symbol).")] WeldType? weld = null,
-        [Description("label_weld: side of the symbol: arrow, other or both.")] WeldSide weldSide = WeldSide.Arrow,
+        [Description("label_weld: side of the symbol.")] WeldSide weldSide = WeldSide.Arrow,
         [Description("label_weld: the size or note of the symbol, e.g. 'a5' (needs weld).")] string? note = null,
         [Description("label_weld: weld all around.")] bool allAround = false,
         [Description("label_weld: field weld.")] bool field = false,
         [Description("radiate: also radiate the faces that share an axis with the faces given.")] bool coaxial = false,
-        [Description("Document handle; default: the document of the faces, sketch or plane.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_part_feature", Snake(action), c => FeatureService.PartFeature(c, document,
             new PartFeatureSpec(action, faces, sketch, thickness, side, plane, depth, distance, diameter, width, squareEnds, scale, edges, height, path, counterbore, replaceWith, bodies, radius,
                 targetFaces, leg, leg2, angle, weld, weldSide, note, allAround, field, coaxial)), cancellationToken);
 
     [McpServerTool(Name = "se_body", Title = "Bodies: list / subtract / intersect / unite / emboss / construction and design", Destructive = true, OpenWorld = false)]
-    [Description($$"""
-        Design and construction bodies of a part (ordered modelling). Lengths in mm. Body handles come from action list; a surface (se_surface) or a face stands for its body.
-        list: design bodies (volume, box) and construction bodies (kind solid = closed, surface or curve) |
-        subtract: 'tools' take material from 'targets' (design bodies, default the first): a closed tool removes what it overlaps (a tool design body stays); an open surface removes one side, 'side' normal (where its face normal points) or reverse |
-        intersect: 'targets' keep only what they share with the closed 'tools', which are used up |
-        unite: closed construction 'tools' (a surface with endCaps, a closed stitched surface) are added to one target (default the first body) and stay as construction bodies |
-        emboss: closed 'tools' pressed into one thin target (default the first): thicken (default) wraps each tool in a wall of 'thickness', 'clearance' away (side reverse: towards the target's other face); thicken false only cuts the tools' shape out |
-        to_construction: design 'bodies' become construction bodies (out of mass properties and drawings) |
-        to_design: closed construction 'bodies' become design bodies, which may overlap the others |
-        divide: a saved part without unsaved changes is cut by 'tools' = [one plane or surface] into part files 'paths' (default <part>_1, _2...), each a linked copy of its region; the part is then saved |
-        heal: heals, cleans and optimizes the design bodies (Optimize; fullBody: Full body optimization): face and edge counts by type before and after; report = a file for Solid Edge's report |
-        publish (Multi-Body Publish; saved part): 'bodies' (default all) each written as a part next to it, named after the body; assembly = a new .asm of them; overwrite.
+    [Description("""
+        Design and construction bodies of a part (ordered modelling). Body handles come from list; a surface (se_surface) or a face stands for its body.
+        list: design bodies (volume, box) and construction bodies (kind solid = closed, surface or curve).
+        subtract: 'tools' take material from 'targets': a closed tool removes what it overlaps (a tool design body stays); an open surface removes one side (side).
+        intersect: 'targets' keep only what they share with the closed 'tools', which are used up.
+        unite: closed construction 'tools' (a surface with endCaps, a closed stitched surface) are added to one target and stay as construction bodies.
+        emboss: closed 'tools' pressed into one thin target: thicken (default) wraps each tool in a wall of 'thickness', 'clearance' away; thicken false only cuts the tools' shape out.
+        to_construction: design 'bodies' become construction bodies (out of mass properties and drawings) | to_design: closed construction 'bodies' become design bodies, which may overlap the others.
+        divide: a saved part without unsaved changes is cut by tools = [one plane or surface] into part files 'paths', each a linked copy of its region; the part is then saved.
+        heal: heals, cleans and optimises the design bodies (the Optimize command): face and edge counts by type before and after.
+        publish (Multi-Body Publish; saved part): each of 'bodies' (default all) is written as a part next to it, named after the body; 'assembly' = a new .asm of them.
         Split, and unite design bodies: se_part_feature.
-        {{VerifiedNote}}
-        Example: {"action":"to_design","bodies":["surface:14"]}; {"action":"emboss","tools":["surface:9"],"thickness":2}.
+        Example: {"action":"emboss","tools":["surface:9"],"thickness":2}.
         """)]
     public Task<CallToolResult> Body(
         BodyAction action,
-        [Description("subtract, intersect, unite: design bodies to change (default: the first); emboss: the one thin target.")] string[]? targets = null,
-        [Description("subtract, intersect, unite, emboss: body handles (action list), surfaces (se_surface) or faces.")] string[]? tools = null,
+        [Description("subtract, intersect, unite: design bodies to change (default: the first); emboss: the one thin target (default: the first body).")] string[]? targets = null,
+        [Description("subtract, intersect, unite, emboss: body handles (action list), surfaces (se_surface) or faces; divide: [one plane or surface].")] string[]? tools = null,
         [Description("to_construction, publish: design bodies; to_design: closed construction bodies or closed surfaces.")] string[]? bodies = null,
-        [Description("subtract with an open surface: normal | reverse = the side of the surface that loses its material; emboss: reverse = towards the other face of the target.")] BodySide side = BodySide.Auto,
+        [Description("subtract with an open surface: the side that loses its material, normal (where the surface's face normal points) or reverse; emboss: reverse = towards the other face of the target.")] BodySide side = BodySide.Auto,
         [Description("emboss: wall thickness in mm.")] double? thickness = null,
-        [Description("emboss: gap between each tool and the wall in mm (default 0).")] double clearance = 0,
+        [Description("emboss: gap between each tool and the wall in mm.")] double clearance = 0,
         [Description("emboss: false only cuts the tools' shape out of the target.")] bool thicken = true,
         [Description("divide: one new part file per piece, in an allowed folder (default: next to the part, <part>_1, _2...).")] string[]? paths = null,
         [Description("heal: new text file (allowed folders) for Solid Edge's heal report.")] string? report = null,
-        [Description("heal: true = Full body optimization (the simplification plus blend-like B-spline faces turned into rolling-ball blends); default false = Simplify body only.")] bool fullBody = false,
+        [Description("heal: true = full body optimisation (the simplification plus blend-like B-spline faces turned into rolling-ball blends); false = Simplify body only.")] bool fullBody = false,
         [Description("publish: a new assembly file (.asm) gathering the published bodies.")] string? assembly = null,
         [Description("publish: replace existing body or assembly files.")] bool overwrite = false,
-        [Description("Document handle; default: the document of the bodies or the active one.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_body", Snake(action), c => FeatureService.BodyOperation(c, document,
             new BodySpec(action, targets, tools, bodies, side, thickness, clearance, thicken, paths, report, assembly, overwrite, fullBody)), cancellationToken);
 
     [McpServerTool(Name = "se_primitive", Title = "Box / cylinder / sphere", Destructive = false, OpenWorld = false)]
-    [Description($$"""
-        Adds or cuts a box, cylinder or sphere placed by its centre on a plane, without a sketch (part documents).
-        plane = '1'-'3', refplane or planar face handle (default '1', the XY base plane); center = [x,y,z] mm, a point on that plane
-        (box: centre of its base rectangle; cylinder: centre of its base circle; sphere: its centre).
-        box: size [width, height] mm along the x and y axes of the plane (the frame returned by se_sketch create on it) and depth mm,
-        angle = rotation in degrees about the plane normal (from the plane's x axis towards its y axis);
-        or, instead of center, size and angle, corners = 2 opposite corners (sides along the plane's axes) or 3 points (the ends of one edge, then a point on the opposite edge);
-        cylinder: radius and depth mm; sphere: radius mm. side: auto (default: along the plane normal to add, against it to cut,
-        then the other way if that changes nothing) | normal | reverse | symmetric.
-        Solid Edge builds primitives only in synchronous modelling: the document switches to it for the call and back to ordered,
-        and the primitive goes into the synchronous part of the feature tree.
-        {{VerifiedNote}}
-        Example: {"shape":"box","center":[50,30,0],"size":[100,60],"depth":20}; {"shape":"cylinder","operation":"cut","plane":"face:12","center":[50,30,20],"radius":5,"depth":20}.
+    [Description("""
+        Adds or cuts a box, cylinder or sphere placed on a plane, without a sketch (part documents).
+        Solid Edge builds primitives only in synchronous modelling: the document switches to it for the call and back to ordered, and the primitive goes into the synchronous part of the feature tree.
+        box: size [width, height] along the x and y axes of the plane (the frame returned by se_sketch create on it) and depth; or corners instead of center, size and angle. cylinder: radius and depth. sphere: radius.
+        Example: {"shape":"box","center":[50,30,0],"size":[100,60],"depth":20}.
         """)]
     public Task<CallToolResult> Primitive(
         PrimitiveShape shape,
         FeatureOperation operation = FeatureOperation.Add,
-        [Description("Plane: '1'-'3', refplane or planar face handle (default '1').")] string? plane = null,
-        [Description("Centre [x, y, z] in mm, on the plane.")] double[]? center = null,
+        [Description("'xy', 'yz', 'xz' (or '1'-'3' in the template's order), refplane or planar face handle (default: the xy base plane).")] string? plane = null,
+        [Description("Centre [x, y, z] in mm, a point on the plane: box, centre of its base rectangle; cylinder, centre of its base circle; sphere, its centre.")] double[]? center = null,
         [Description("box: [width, height] in mm along the plane's x and y axes.")] double[]? size = null,
         [Description("cylinder, sphere: radius in mm.")] double? radius = null,
         [Description("box, cylinder: depth in mm from the plane.")] double? depth = null,
-        [Description("box, cylinder: auto (along the plane normal to add, against it to cut, then the other way if that changes nothing) | normal | reverse | symmetric.")] PartFeatureSide side = PartFeatureSide.Auto,
-        [Description("box: rotation in degrees about the plane normal, from the plane's x axis towards its y axis (default 0).")] double? angle = null,
-        [Description("box: 2 opposite corners or 3 points (an edge, then a point on the opposite edge) [x1,y1,z1, ...] in mm on the plane, instead of center/size/angle.")] double[]? corners = null,
-        [Description("Document handle; default: the document of the plane handle or the active document.")] string? document = null,
+        [Description("box, cylinder: auto goes along the plane normal to add and against it to cut, then the other way if that changes nothing.")] PartFeatureSide side = PartFeatureSide.Auto,
+        [Description("box: rotation in degrees about the plane normal, from the plane's x axis towards its y axis.")] double? angle = null,
+        [Description("box: 2 opposite corners (sides along the plane's axes) or 3 points (the ends of one edge, then a point on the opposite edge) [x1,y1,z1, ...] in mm on the plane, instead of center, size and angle.")] double[]? corners = null,
+        string? document = null,
         CancellationToken cancellationToken = default) =>
         runner.RunAsync("se_primitive", Snake(shape), c => FeatureService.Primitive(c, document,
             new PrimitiveSpec(shape, operation, plane, center, size, radius, depth, side, angle, corners)), cancellationToken);
 
     [McpServerTool(Name = "se_curve", Title = "Construction curves", Destructive = true, OpenWorld = false)]
     [Description("""
-        Construction curves of a part (they do not change the solid), e.g. as 3D paths: list (name, type, status, edges, length mm, ends, bounding box) |
-        points (smooth curve through 'points' [x1,y1,z1,...] mm, >= 2 points; closed: true returns smoothly to the first point) |
-        intersection (where 'first' and 'second' meet; each a face handle, a surface (se_surface) or feature handle = its faces, or 'body') |
-        project (a 'sketch' projected onto 'onto' = a face, surface or feature handle, or 'body', along the sketch normal (direction normal) or against it (reverse)) |
-        cross (two 'sketches' on planes that are not parallel: where their extrusions meet) | derived (one curve from a chain of 'edges') |
-        contour (a curve on 'faces' through 'points' that lie on them; closed: true returns to the first point; across faces, a point on the edge where it passes to the next face: one curve per face joined into one) |
-        wrap (a 'sketch' drawn on a plane tangent to cylindrical or conical 'faces', wrapped onto them; its length equals the sketch's) |
-        isocline (on 'faces', where the face normal makes 'angle' degrees with 'plane'; 0 = the silhouette; direction normal: where the normal tilts towards the side the plane normal points to, reverse: the other side) |
-        helix (axis = faces [a cylindrical face] or edges [a straight edge]; plane = the planar face or plane across it where it starts; diameter, default the cylinder's; two of pitch, turns, height; hand; it climbs into the axis element, reverse: away) |
-        split ('curve' split where 'tools' cross it: reference planes or curves; its length stays, it gets more edges) | delete ('name').
-        Each curve is checked by its status and edges (points: it ends at the first and last points; contour: it passes through every point; derived: its length equals the edges') and deleted if it fails.
-        Example: {"action":"points","points":[0,0,30,50,30,50,100,60,30]}; {"action":"intersection","first":"surface:5","second":"body"}.
+        Construction curves of a part (they do not change the solid), e.g. as 3D paths. Each curve is checked (points: it ends at the first and last points; contour: it passes through every point; derived: its length equals the edges') and deleted if it fails.
+        list (name, type, status, edges, length mm, ends, bounding box) | delete (name).
+        points: a smooth curve through 'points', two or more.
+        intersection: where 'first' and 'second' meet; each a face, a surface or a feature handle (its faces), or 'body'.
+        project: a 'sketch' projected onto 'onto' along the sketch normal (direction normal) or against it (reverse).
+        cross: two 'sketches' on planes that are not parallel: where their extrusions meet.
+        derived: one curve from a chain of 'edges'.
+        contour: a curve on 'faces' through 'points' that lie on them; across faces, a point on the edge where it passes to the next face gives one curve per face, joined into one.
+        wrap: a 'sketch' drawn on a plane tangent to cylindrical or conical 'faces', wrapped onto them; its length equals the sketch's.
+        isocline: on 'faces', where the face normal makes 'angle' with 'plane'; 0 = the silhouette; direction normal: where the normal tilts towards the side the plane normal points to, reverse: the other side.
+        helix: around an axis element (a cylindrical face in 'faces' or a straight edge in 'edges'), starting on 'plane'; two of pitch, turns, height.
+        split: the 'curve' is split where 'tools' cross it; its length stays, it gets more edges.
+        Example: {"action":"points","points":[0,0,30,50,30,50,100,60,30]}.
         """)]
     public Task<CallToolResult> Curve(
         CurveAction action,
@@ -295,7 +259,7 @@ public sealed class PartTools(ToolRunner runner)
         [Description("cross: two sketch handles on planes that are not parallel.")] string[]? sketches = null,
         [Description("derived: edge handles forming a chain (se_geometry edges); helix: [the straight edge of its axis].")] string[]? edges = null,
         [Description("contour: the faces the curve is drawn on; wrap: cylindrical or conical faces; isocline: the faces (se_geometry faces); helix: [the cylindrical face of its axis].")] string[]? faces = null,
-        [Description("isocline: '1'-'3', 'xy', 'yz', 'xz' or a reference plane handle; helix: the planar face or plane it starts on.")] string? plane = null,
+        [Description("isocline: '1'-'3', 'xy', 'yz', 'xz' or a reference plane handle; helix: the planar face or plane across the axis where it starts.")] string? plane = null,
         [Description("helix: diameter in mm (default: the cylinder's).")] double? diameter = null,
         [Description("helix: pitch in mm (rise per turn).")] double? pitch = null,
         [Description("helix: number of turns.")] double? turns = null,
@@ -303,10 +267,10 @@ public sealed class PartTools(ToolRunner runner)
         HelixHand hand = HelixHand.Right,
         [Description("helix: climb away from the axis element instead of into it.")] bool reverse = false,
         [Description("isocline: degrees between the face normal and the plane, from 0 to less than 90.")] double? angle = null,
-        [Description("split: the curve handle (action 'list').")] string? curve = null,
+        [Description("split: the curve handle (action list).")] string? curve = null,
         [Description("split: reference planes ('1'-'3', 'xy', 'yz', 'xz' or handles) or curves that cross the curve.")] string[]? tools = null,
-        [Description("delete: curve name (action 'list').")] string? name = null,
-        [Description("Document handle; default: the document of the handles given, or the active document.")] string? document = null,
+        [Description("delete: curve name (action list).")] string? name = null,
+        string? document = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_curve";
@@ -331,49 +295,36 @@ public sealed class PartTools(ToolRunner runner)
 
     [McpServerTool(Name = "se_surface", Title = "Construction surfaces", Destructive = true, OpenWorld = false)]
     [Description("""
-        Construction surfaces of a part (the solid is unchanged): list (name, type, status, faces, area mm², box) |
-        extrude ('sketch', closed or se_sketch close open: true; 'depth' mm; direction normal | reverse | symmetric; endCaps) |
-        revolve ('sketch', 'axis' from se_sketch 'axis' before closing; 'angle' degrees, default 360; direction; endCaps) |
-        offset ('faces' = one face handle; 'distance' mm along its normal: positive out of the material, negative into it) |
-        loft ('sketches' = two or more sections in order; optional 'origins' [x1,y1,...] = the joined point of each; endCaps) |
-        sweep ('sketches' = sections, 'path' = a sketch or a curve from se_curve; endCaps) |
-        stitch ('surfaces' = two or more surface handles that meet along edges: one surface, its area checked) |
-        bounded ('edges' = a closed chain of edge handles of the body, a surface or a curve: the surface that fills it) |
-        copy ('faces' of the body or of surfaces, as one surface) |
-        trim ('surfaces' = one surface; 'tools' = surfaces, faces of surfaces, curves or edges that cross it, not planes; 'point' [x,y,z] mm on the region to remove) |
-        split ('surfaces' = one surface or a face; 'tools' = planes, surfaces, curves or edges that cross it; the area stays) |
-        extend ('edges' = free edges of one surface; 'distance' mm; extension natural | linear | reflective) |
-        intersect ('surfaces' that enclose a volume, e.g. a tube and two caps: one construction body) |
-        bluesurf ('edges' = one edge per section, in order, e.g. of curves; optional 'guides' = edges; endCaps) |
-        blend ('faces' = one face of each of two surfaces; 'radius' mm; 'point' [x,y,z] mm in the corner where the blend goes; the surfaces are trimmed to it) |
-        ruled ('edges' of a planar face, one surface each; 'faces' = that face; 'distance' = width mm; 'taper' degrees, + away from the face; direction normal = out of the material | reverse) | delete ('name').
-        Each surface is checked (status, faces, area) and deleted if Solid Edge does not make it.
+        Construction surfaces of a part (the solid is unchanged). Each surface is checked (status, faces, area) and deleted if Solid Edge does not make it.
+        list (name, type, status, faces, area mm², box) | delete (name).
+        extrude (sketch, depth; closed sketch, or open one from se_sketch close open: true) | revolve (sketch, axis from se_sketch axis before closing; angle) | offset (one face; distance) | loft (sketches in order; optional origins) | sweep (sketches, path) | stitch (two or more surfaces that meet along edges: one surface, its area checked) | bounded (a closed chain of edges of the body, a surface or a curve: the surface that fills it) | copy (faces of the body or of surfaces, as one surface) | trim (one surface, tools, point) | split (one surface or a face, tools; the area stays) | extend (free edges of one surface, distance, extension) | intersect (surfaces that enclose a volume, e.g. a tube and two caps: one construction body) | bluesurf (edges, one per section; optional guides) | blend (faces, radius, point) | ruled (edges of a planar face, one surface each; faces = that face; distance = width, taper).
+        direction (extrude, revolve, ruled): normal | reverse | symmetric; for ruled, normal = out of the material. endCaps closes the ends of closed profiles.
         Example: {"action":"extrude","sketch":"sketch:5","depth":20}.
         """)]
     public Task<CallToolResult> Surface(
         SurfaceAction action,
-        [Description("extrude, revolve: sketch handle (closed, or open with se_sketch 'close' open: true).")] string? sketch = null,
+        [Description("extrude, revolve: sketch handle (closed, or open with se_sketch close open: true).")] string? sketch = null,
         [Description("extrude: depth in mm.")] double? depth = null,
-        [Description("revolve: axis handle from se_sketch 'axis'.")] string? axis = null,
-        [Description("revolve: angle in degrees (default 360).")] double angle = 360,
+        [Description("revolve: axis handle from se_sketch axis.")] string? axis = null,
+        [Description("revolve: angle in degrees.")] double angle = 360,
         FeatureDirection direction = FeatureDirection.Normal,
         [Description("extrude, revolve, loft, sweep, bluesurf: close the ends of closed profiles.")] bool endCaps = false,
         [Description("offset: one face handle; copy: face handles; blend: one face of each of two surfaces; ruled: the planar face the edges bound.")] string[]? faces = null,
-        [Description("offset: distance in mm along the face normal (negative = into the material); extend: distance in mm; ruled: width in mm.")] double? distance = null,
+        [Description("offset: distance in mm along the face normal (positive out of the material, negative into it); extend: distance in mm; ruled: width in mm.")] double? distance = null,
         [Description("loft, sweep: section sketch handles, in order.")] string[]? sketches = null,
-        [Description("sweep: path = sketch handle or curve handle (se_curve).")] string? path = null,
+        [Description("sweep: path sketch handle or curve handle (se_curve).")] string? path = null,
         [Description("loft, sweep: point [x, y] (sketch mm) of each section that is joined, [x1,y1,x2,y2,...]; default: the start of each section's first element.")] double[]? origins = null,
-        [Description("stitch, intersect: surface handles (action 'list'); trim, split: the one surface, or a face of it.")] string[]? surfaces = null,
+        [Description("stitch, intersect: surface handles (action list); trim, split: the one surface, or a face of it.")] string[]? surfaces = null,
         [Description("stitch: gap tolerance in mm (default: Solid Edge's); intersect: tolerance in mm (default 0.01).")] double? tolerance = null,
         [Description("bounded: edge handles of a closed chain; extend: free edges of one surface; bluesurf: one edge per section, in order; ruled: edges of the face (se_geometry edges, source = the face).")] string[]? edges = null,
-        [Description("trim, split: surfaces, faces of surfaces, curves or edges that cross the surface; split also reference planes.")] string[]? tools = null,
-        [Description("trim: [x, y, z] in mm, a point on the region of the surface to remove; blend: a point in the corner where the blend goes.")] double[]? point = null,
+        [Description("trim: surfaces, faces of surfaces, curves or edges that cross the surface, not planes; split: the same, or reference planes.")] string[]? tools = null,
+        [Description("trim: [x, y, z] in mm, a point on the region of the surface to remove; blend: a point in the corner where the blend goes (the surfaces are trimmed to it).")] double[]? point = null,
         [Description("blend: radius in mm.")] double? radius = null,
-        [Description("extend: natural (default) | linear | reflective.")] SurfaceExtension extension = SurfaceExtension.Natural,
+        [Description("extend: how the free edges continue.")] SurfaceExtension extension = SurfaceExtension.Natural,
         [Description("bluesurf: guide edge handles.")] string[]? guides = null,
         [Description("ruled: degrees from the face normal (0 = square to the face; positive leans away from the face, negative over it).")] double taper = 0,
-        [Description("delete: surface name (action 'list').")] string? name = null,
-        [Description("Document handle; default: the document of the sketch or face, or the active document.")] string? document = null,
+        [Description("delete: surface name (action list).")] string? name = null,
+        string? document = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_surface";

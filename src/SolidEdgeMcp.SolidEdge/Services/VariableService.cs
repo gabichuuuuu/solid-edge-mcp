@@ -55,7 +55,7 @@ public static partial class VariableService
         {
             if (Late.Call(list, "Item", i) is { } item)
             {
-                items.Add(Describe(context, document, item));
+                items.Add(Describe(context, document, item, compact: true));
             }
         }
 
@@ -528,29 +528,36 @@ public static partial class VariableService
     internal static string? NameOf(object item) =>
         Late.TryGetString(item, "DisplayName") is { Length: > 0 } display ? display : Late.TryGetString(item, "Name");
 
-    private static object Describe(SeContext context, SolidEdgeDocument document, object item)
+    /// <summary>
+    /// A variable as the tools show it. With <paramref name="compact"/> (the rows of a list) what is the default is left out:
+    /// <c>readOnly</c> when false, <c>systemName</c> when it equals the name, the unit of the limits when it is the variable's own.
+    /// </summary>
+    private static object Describe(SeContext context, SolidEdgeDocument document, object item, bool compact = false)
     {
         int units = UnitsOf(item);
+        string? name = NameOf(item);
+        string? systemName = Late.TryGetString(item, "SystemName");
+        bool? readOnly = Late.TryGet(item, "IsReadOnly") as bool?;
         object? raw = Late.TryGet(item, "Value");
         double? value = raw is null ? null : FromDatabase(Convert.ToDouble(raw, CultureInfo.InvariantCulture), units);
         return new
         {
-            name = NameOf(item),
-            systemName = Late.TryGetString(item, "SystemName"),
+            name,
+            systemName = compact && string.Equals(systemName, name, StringComparison.Ordinal) ? null : systemName,
             kind = item is Dimension ? "dimension" : "variable",
             value = value is null ? (double?)null : Math.Round(value.Value, 9),
             unit = UnitLabel(units),
             formula = Late.TryGetString(item, "Formula") is { Length: > 0 } f ? f : null,
-            readOnly = Late.TryGet(item, "IsReadOnly") as bool?,
+            readOnly = compact && readOnly == false ? null : readOnly,
             comment = TryCall(item, "GetComment") as string is { Length: > 0 } c ? c : null,
             exposedAs = Late.TryGet(item, "Expose") is int e && e != 0 ? Late.TryGetString(item, "ExposeName") ?? NameOf(item) : null,
-            limits = LimitsOf(item, units),
+            limits = LimitsOf(item, units, compact),
             handle = context.Register(item, item is Dimension ? "dimension" : "variable", document),
         };
     }
 
     /// <summary>Limits of the variable (range or list of values) in tool units, or <c>null</c>.</summary>
-    private static object? LimitsOf(object item, int units)
+    private static object? LimitsOf(object item, int units, bool omitOwnUnit = false)
     {
         object?[] has;
         try
@@ -581,7 +588,7 @@ public static partial class VariableService
                 max = hasMax ? Math.Round(FromDatabase(Convert.ToDouble(range[2], CultureInfo.InvariantCulture), units), 9) : (double?)null,
                 minExclusive = (condition & RangeMinInclusive) == 0 && (condition & RangeMinExclusive) != 0 ? true : (bool?)null,
                 maxExclusive = (condition & RangeMaxInclusive) == 0 && (condition & RangeMaxExclusive) != 0 ? true : (bool?)null,
-                unit = UnitLabel(units),
+                unit = omitOwnUnit ? null : UnitLabel(units),
             };
         }
 
@@ -599,7 +606,7 @@ public static partial class VariableService
             // Without a readable list: only the limit type is reported.
         }
 
-        return new { type = "values", values, unit = UnitLabel(units) };
+        return new { type = "values", values, unit = omitOwnUnit ? null : UnitLabel(units) };
     }
 
     private static object? TryCall(object target, string method)

@@ -1,0 +1,143 @@
+# A140: drawing dimensions (style and track distance read, track distance and text offsets set for several dimensions in one call,
+#   several deleted in one call), document properties (a number written to a text property, several properties in one call, a bad one
+#   that changes nothing) and the annotation list.
+# Plate 100 x 60 x 10 (x 0..100, y 0..60), top view 1:1 at (150,150): four linear dimensions 100, 60, 100 and 60.
+@pp = se_documents {"action":"new","kind":"part"}
+@b = se_primitive {"shape":"box","center":[50,30,0],"size":[100,60],"depth":10}
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a140_{{run}}\\plate.par"}
+se_documents {"action":"close","saveChanges":false}
+@d = se_documents {"action":"new","kind":"draft"}
+@v = se_drawing {"action":"base_view","path":"{{work}}\\runs\\a140_{{run}}\\plate.par","orientation":"top","scale":1,"position":[150,150]}
+@l1 = se_drawing {"action":"dimension","view":"{{v.view.handle}}","kind":"length","points":[50,0,10]}
+@l2 = se_drawing {"action":"dimension","view":"{{v.view.handle}}","kind":"length","points":[100,30,10]}
+@l3 = se_drawing {"action":"dimension","view":"{{v.view.handle}}","kind":"length","points":[50,60,10]}
+@l4 = se_drawing {"action":"dimension","view":"{{v.view.handle}}","kind":"length","points":[0,30,10]}
+# Read: the style name and the track distance (mm), the default 8.25 mm towards the inside; the listing carries the style
+@g = se_dimension {"action":"get","dimension":"{{l1.dimension.handle}}"}
+?= g.value 100
+?~ g.style ISO
+?= g.trackDistance -8.25 0.05
+?= g.textOffset[0] 0
+?= g.textOffset[1] 0
+@lst = se_drawing {"action":"dimensions"}
+?= lst.count 4
+?~ lst.dimensions[0].style ISO
+# Place two dimensions with their own distance, and the read-back
+@pl = se_dimension {"action":"place","dimensions":["{{l1.dimension.handle}}","{{l2.dimension.handle}}"],"trackDistances":[14,-14]}
+?= pl.count 2
+?= pl.dimensions[0].trackDistance 14 0.001
+?= pl.dimensions[1].trackDistance -14 0.001
+?= pl.dimensions[0].dimension {{l1.dimension.handle}}
+@g2 = se_dimension {"action":"get","dimension":"{{l1.dimension.handle}}"}
+?= g2.trackDistance 14 0.001
+?= g2.value 100
+# One value and one offset pair for several dimensions
+@pl2 = se_dimension {"action":"place","dimensions":["{{l3.dimension.handle}}","{{l4.dimension.handle}}"],"trackDistances":[10],"textOffsets":[2,1]}
+?= pl2.dimensions[0].trackDistance 10 0.001
+?= pl2.dimensions[1].trackDistance 10 0.001
+?= pl2.dimensions[0].textOffset[0] 2 0.001
+?= pl2.dimensions[1].textOffset[1] 1 0.001
+# Text offsets alone, one dimension, by its handle
+@pl3 = se_dimension {"action":"place","dimension":"{{l4.dimension.handle}}","textOffsets":[0,0]}
+?= pl3.dimensions[0].textOffset[0] 0 0.001
+?= pl3.dimensions[0].trackDistance 10 0.001
+# Refused before anything is written: a wrong count, nothing to set, a handle that is not a dimension
+! [invalid_argument] se_dimension {"action":"place","dimensions":["{{l1.dimension.handle}}","{{l2.dimension.handle}}"],"trackDistances":[1,2,3]}
+! [invalid_argument] se_dimension {"action":"place","dimensions":["{{l1.dimension.handle}}"]}
+! [invalid_argument] se_dimension {"action":"place","trackDistances":[1]}
+! se_dimension {"action":"place","dimensions":["{{v.view.handle}}"],"trackDistances":[1]}
+! [invalid_argument] se_dimension {"action":"place","dimension":"{{l1.dimension.handle}}","dimensions":["{{l2.dimension.handle}}"],"trackDistances":[1]}
+@g3 = se_dimension {"action":"get","dimension":"{{l1.dimension.handle}}"}
+?= g3.trackDistance 14 0.001
+# Delete two in one call: the sheet count goes from 4 to 2, the handles are retired and the others stay
+@del = se_dimension {"action":"delete","dimensions":["{{l3.dimension.handle}}","{{l4.dimension.handle}}"]}
+?= del.count 2
+?= del.sheets[0].before 4
+?= del.sheets[0].after 2
+@all = se_drawing {"action":"dimensions"}
+?= all.count 2
+?= all.dimensions[0].handle {{l1.dimension.handle}}
+?= all.dimensions[1].handle {{l2.dimension.handle}}
+! [invalid_argument] se_dimension {"action":"delete","dimension":"{{l1.dimension.handle}}","dimensions":["{{l2.dimension.handle}}"]}
+! se_dimension {"action":"get","dimension":"{{l3.dimension.handle}}"}
+! se_dimension {"action":"delete","dimensions":["{{l3.dimension.handle}}"]}
+! [invalid_argument] se_dimension {"action":"delete"}
+@g4 = se_dimension {"action":"get","dimension":"{{l2.dimension.handle}}"}
+?= g4.value 60
+?= g4.trackDistance -14 0.001
+# Annotation list: three kinds on the sheet, a kind filter, and nothing unreadable
+@a1 = se_annotation {"action":"text","text":"NOTE","position":[20,20]}
+@a2 = se_annotation {"action":"balloon","view":"{{v.view.handle}}","points":[50,0,10],"text":"1","position":[150,95]}
+@a3 = se_annotation {"action":"datum_point","view":"{{v.view.handle}}","points":[0,0,10]}
+@al = se_annotation {"action":"list"}
+?= al.count 3
+?! al.unreadable
+@ab = se_annotation {"action":"list","kind":"balloon"}
+?= ab.count 1
+@aw = se_annotation {"action":"list","kind":"weld"}
+?= aw.count 0
+# Properties: a number written to an existing text property reads back as text (type 31), which it did not before (empty)
+@t1 = se_properties {"action":"set","name":"Probe text","value":"abc"}
+?= t1.created true
+@t2 = se_properties {"action":"set","name":"Probe text","value":108}
+?= t2.created false
+?= t2.value 108
+@ps = se_com_get {"target":"active_document","member":"Properties"}
+@cs = se_com_invoke {"target":"{{ps.value.handle}}","method":"Item","arguments":[4]}
+@cn = se_com_get {"target":"{{cs.result.handle}}","member":"Name"}
+?= cn.value Custom
+@ci = se_com_invoke {"target":"{{cs.result.handle}}","method":"Item","arguments":[1]}
+@ct = se_com_get {"target":"{{ci.result.handle}}","member":"Type"}
+?= ct.value 31
+# The same for a standard text property (Document Number), with a decimal number and a boolean
+@t3 = se_properties {"action":"set","name":"Document Number","value":108}
+?= t3.value 108
+?~ t3.set ProjectInformation
+@t4 = se_properties {"action":"set","name":"Probe text","value":108.50}
+?= t4.value 108.50
+@t5 = se_properties {"action":"set","name":"Probe text","value":true}
+?~ t5.value true
+# A number property stays a number. Writing a new value to an existing integer custom property ends the Solid Edge process, so the
+# server deletes the property and adds it again with the value: created stays false, the name keeps its case
+@n1 = se_properties {"action":"set","name":"Pieces","value":4}
+?= n1.created true
+@n2 = se_properties {"action":"set","name":"pieces","value":8}
+?= n2.created false
+?= n2.name Pieces
+?= n2.value 8
+@n3 = se_properties {"action":"set","name":"Pieces","value":8.5}
+?= n3.value 8.5
+@n4 = se_properties {"action":"set","name":"Pieces","value":9}
+?= n4.value 9
+# Several properties in one call: standard and custom names, a number into a text property, new properties
+@m = se_properties {"action":"set","values":{"Subject":"A-108","Revision":109,"Project Name":"P-9","Supplier":"ACME","Pieces":"12"}}
+?= m.count 5
+?= m.properties[0].name Subject
+?= m.properties[0].value A-108
+?= m.properties[1].value 109
+?~ m.properties[1].set ProjectInformation
+?= m.properties[3].created true
+?= m.properties[4].created false
+?= m.properties[4].value 12
+# Refused with nothing written: both forms together, a duplicate name, an empty object, a name missing from a standard set, a text for a number property
+! [invalid_argument] se_properties {"action":"set","name":"Title","value":"X","values":{"Subject":"Y"}}
+! [invalid_argument] se_properties {"action":"set","values":{"Revision":"C","revision":"D"}}
+! [invalid_argument] se_properties {"action":"set","values":{}}
+! [not_found] se_properties {"action":"set","set":"ProjectInformation","values":{"Revision":"ZZZ","Nope":"x"}}
+! [invalid_argument] se_properties {"action":"set","values":{"Subject":"B-1","Pieces":"many"}}
+@back = se_properties {"action":"list","set":"ProjectInformation"}
+?= back.sets[0].properties.Revision 109
+@back1 = se_properties {"action":"list","set":"SummaryInformation"}
+?= back1.sets[0].properties.Subject A-108
+@back2 = se_properties {"action":"list","set":"Custom"}
+?= back2.sets[0].properties.Pieces 12
+# The closed file takes a number into a text property as text too
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a140_{{run}}\\sheet.dft"}
+se_documents {"action":"close","document":"{{d.handle}}","saveChanges":false}
+@f1 = se_properties {"action":"set","path":"{{work}}\\runs\\a140_{{run}}\\sheet.dft","name":"Revision","value":110}
+?= f1.value 110
+! [invalid_argument] se_properties {"action":"set","path":"{{work}}\\runs\\a140_{{run}}\\sheet.dft","values":{"Revision":"C"}}
+@f2 = se_properties {"action":"list","path":"{{work}}\\runs\\a140_{{run}}\\sheet.dft","set":"ProjectInformation"}
+?= f2.sets[0].properties.Revision 110
+@f3 = se_properties {"action":"list","path":"{{work}}\\runs\\a140_{{run}}\\sheet.dft","set":"SummaryInformation"}
+?= f3.sets[0].properties.Subject A-108

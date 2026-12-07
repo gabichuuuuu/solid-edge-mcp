@@ -18,23 +18,21 @@ public sealed class SketchEditTools(ToolRunner runner)
     [McpServerTool(Name = "se_sketch_edit", Title = "Sketch editing", Destructive = true, OpenWorld = false)]
     [Description("""
         Edits the 2D elements of a sketch (before 'close') or of a drawing sheet, as the sketch editing commands do; mm and degrees (counter-clockwise positive). elements: handles from se_sketch (draw actions, info).
-        move (delta [dx,dy]) | rotate (center, angle) | scale (center, factor) | mirror (line [x1,y1,x2,y2] = two points of the mirror line): copy=true edits copies (default for mirror) and returns their handles, connected like the originals; elements tied by relations move as a set, keeping the relations among them, so include every element they are tied to (a rectangle: its four lines) |
-        trim (element, at = a point on the part to remove, bounds = 1-2 elements that cut it there) | extend (element, at = a point near the end to extend, bounds = [the element to reach]) | split (element, at = the point) | corner (elements = 2, keep [x1,y1,x2,y2] = a point on the part of each one to keep: both are trimmed or extended to meet) |
-        offset (at = a point on a chain, side = a point on the side of the copy, distance: the whole connected chain is offset; symmetric: a copy on each side, caps on an open chain) | construction (elements, value: true = construction geometry, not part of the profile) |
-        pattern_rectangular (elements, count = columns, rows, spacing [dx,dy], negative = to the left / down, angle of the columns) | pattern_circular (elements, center, count = occurrences with the original, angle = sweep from the original: default 360 = evenly round, negative = clockwise) | delete (elements).
-        order (elements, to = front | back | forward | backward: drawing order) | group (elements, 2+: returns the group handle) | ungroup (element = a group; none = every group of the sheet).
-        construction and patterns: sketches only; order and groups: sheets only. Each result is measured; edited and new elements come back with their geometry (a trimmed circle becomes an arc with a new handle).
+        move | rotate | scale | mirror: copy=true edits copies (default for mirror) and returns their handles, connected like the originals. Elements tied by relations move as a set, keeping the relations among them: include every element they are tied to (a rectangle: its four lines).
+        trim | extend | split | corner (both elements are trimmed or extended to meet) | offset (the whole connected chain is offset) | construction (true = construction geometry, not part of the profile) | pattern_rectangular | pattern_circular | delete.
+        Sheets only: order (drawing order) | group (returns the group handle) | ungroup. construction and patterns: sketches only.
+        Each result is measured; edited and new elements come back with their geometry (a trimmed circle becomes an arc with a new handle).
         Example: {"action":"mirror","sketch":"sketch:5","elements":["line2d:7","arc2d:8"],"line":[0,0,0,10]}.
         """)]
     public Task<CallToolResult> SketchEdit(
         SketchEditAction action,
         [Description("Sketch handle, or a drawing sheet / drawing document handle.")] string? sketch = null,
-        [Description("Handles of the elements to edit (corner: the two elements).")] string[]? elements = null,
-        [Description("trim, extend, split: handle of the element; ungroup: the group.")] string? element = null,
+        [Description("Handles of the elements to edit (corner: the two elements; group: 2 or more).")] string[]? elements = null,
+        [Description("trim, extend, split: handle of the element; ungroup: the group (none: every group of the sheet).")] string? element = null,
         [Description("trim: 1-2 elements that cut the element; extend: the element to reach.")] string[]? bounds = null,
         [Description("move: displacement [dx, dy] in mm.")] double[]? delta = null,
         [Description("rotate, scale, pattern_circular: centre [x, y] in mm.")] double[]? center = null,
-        [Description("rotate: degrees, counter-clockwise positive; pattern_circular: sweep in degrees (default 360); pattern_rectangular: direction of the columns in degrees (default 0).")] double? angle = null,
+        [Description("rotate: degrees; pattern_circular: sweep from the original (default 360 = evenly round, negative = clockwise); pattern_rectangular: direction of the columns (default 0).")] double? angle = null,
         [Description("scale: factor (> 0) about 'center'.")] double? factor = null,
         [Description("mirror: two points of the mirror line [x1, y1, x2, y2] in mm.")] double[]? line = null,
         [Description("move, rotate, scale, mirror: edit copies and keep the originals (default false; mirror: true).")] bool? copy = null,
@@ -46,7 +44,7 @@ public sealed class SketchEditTools(ToolRunner runner)
         [Description("offset with symmetric, the caps of an open chain: arc (a half circle round each end, default), line or none.")] OffsetCap cap = OffsetCap.Arc,
         [Description("pattern_rectangular: columns; pattern_circular: occurrences round the centre; both with the original.")] int? count = null,
         [Description("pattern_rectangular: rows (default 1).")] int? rows = null,
-        [Description("pattern_rectangular: [dx, dy] in mm between columns and between rows.")] double[]? spacing = null,
+        [Description("pattern_rectangular: [dx, dy] in mm between columns and between rows; negative = to the left / down.")] double[]? spacing = null,
         [Description("construction: true = construction geometry, false = normal geometry (default true).")] bool? value = null,
         [Description("order: front, back, forward (one step up) or backward (one step down).")] DrawOrder? to = null,
         CancellationToken cancellationToken = default)

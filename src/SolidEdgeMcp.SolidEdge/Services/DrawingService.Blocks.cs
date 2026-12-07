@@ -287,7 +287,7 @@ public static partial class DrawingService
             sheet = sheet.Name,
             origin = new[] { Geo.Mm(Convert.ToDouble(origin[0])), Geo.Mm(Convert.ToDouble(origin[1])) },
             scale = Geo.R(Convert.ToDouble(Late.Get(occurrence, "ScaleFactor"))),
-            angle = Geo.R(Units.RadToDeg(Convert.ToDouble(Late.Get(occurrence, "RotationAngle")))),
+            angle = Geo.Deg(Convert.ToDouble(Late.Get(occurrence, "RotationAngle"))),
             range = new { min = new[] { Geo.Mm(range[0]), Geo.Mm(range[1]) }, max = new[] { Geo.Mm(range[2]), Geo.Mm(range[3]) } },
         };
     }

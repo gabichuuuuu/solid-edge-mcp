@@ -59,52 +59,38 @@ public static partial class AssemblyService
     /// <summary>
     /// Top-level occurrences (and, with <paramref name="recursive"/>, those of subassemblies). Suppressed ones are already
     /// not in Occurrences: they are listed at the end with their suppressed-component handle (for 'unsuppress').
+    /// The rows are counted and the page chosen first, and only the rows of the page are read: the COM calls of a row
+    /// (name, file, transform, status...) are the cost of a long assembly. A top-level row that cannot be read is
+    /// reported as not available, and its subassembly rows are still counted.
     /// </summary>
-    public static object List(SeContext context, string? documentHandle, bool recursive, int offset, int limit)
+    public static object List(SeContext context, string? documentHandle, bool recursive, int offset, int limit, bool matrices = false)
     {
         AssemblyDocument assembly = Assembly(context, documentHandle);
-        HashSet<int> grounded = GroundedIds(assembly);
-        var rows = new List<object>();
+        var plan = new List<ListRow>();
         foreach (Occurrence occurrence in Items<Occurrence>(assembly.Occurrences))
         {
-            try
-            {
-                rows.Add(Describe(context, assembly, occurrence, grounded));
-            }
-            catch (COMException ex) when (!ComErrors.IsGone(ex))
-            {
-                rows.Add(new { handle = context.Register(occurrence, "occurrence", (SolidEdgeDocument)assembly), name = occurrence.Name, available = false, error = ex.Message });
-                continue;
-            }
-
+            var row = new ListRow(occurrence);
+            plan.Add(row);
             if (recursive && occurrence.Subassembly)
             {
-                AddSubOccurrences(occurrence.SubOccurrences, occurrence.Name, rows);
+                PlanSubOccurrences(occurrence.SubOccurrences, row, plan);
             }
         }
 
-        foreach (SuppressComponent component in SuppressedComponents(assembly))
-        {
-            rows.Add(new
-            {
-                handle = context.Register(component, "suppressed", (SolidEdgeDocument)assembly),
-                name = component.Name,
-                file = component.OccurrenceFileName,
-                kind = KindOf(component.OccurrenceFileName),
-                suppressed = true,
-            });
-        }
+        plan.AddRange(SuppressedComponents(assembly).Select(component => new ListRow(component)));
 
         int start = Math.Max(offset, 0);
         int take = Math.Clamp(limit, 1, context.MaxListItems);
-        List<object> page = rows.Skip(start).Take(take).ToList();
+        List<ListRow> selected = plan.Skip(start).Take(take).ToList();
+        HashSet<int> grounded = selected.Any(r => r.Top is not null) ? GroundedIds(assembly) : [];
+        List<object> page = selected.Select(row => row.Describe(context, assembly, grounded, matrices)).ToList();
         return new
         {
             document = context.DocumentHandle((SolidEdgeDocument)assembly),
-            count = rows.Count,
+            count = plan.Count,
             offset = start,
             returned = page.Count,
-            more = start + page.Count < rows.Count,
+            more = start + page.Count < plan.Count,
             occurrences = page,
         };
     }
@@ -158,13 +144,157 @@ public static partial class AssemblyService
     private const double PlacementTolerance = 1e-7;
 
     /// <summary>
-    /// Moves (delta) or places (absolute origin and rotations) an occurrence and checks that it arrived: if its relations
-    /// hold it, it is left where it was and this is reported.
+    /// Moves (delta) or places (absolute origin and rotations, or a whole matrix) an occurrence and checks that it arrived: if
+    /// its relations hold it, it is left where it was and this is reported. With a matrix and with rotate, grounded
+    /// occurrences move too: grounding is a relation that fixes the occurrence where it is, not a lock on its placement.
     /// </summary>
-    public static object Move(SeContext context, string? handle, double[]? delta, double[]? origin, double[]? angles)
+    public static object Move(SeContext context, string? handle, double[]? delta, double[]? origin, double[]? angles, double[]? matrix = null)
     {
         Occurrence occurrence = Occurrence(context, handle);
         AssemblyDocument assembly = occurrence.TopLevelDocument;
+        if (matrix is not null && (delta is not null || origin is not null || angles is not null))
+        {
+            throw ToolException.InvalidArgument("Pass 'matrix' alone, not together with 'delta', 'origin' or 'angles'.");
+        }
+
+        Place(occurrence, delta, origin, angles, matrix is null ? null : Placement.FromMillimetres(matrix));
+        return Placed(context, assembly, occurrence);
+    }
+
+    /// <summary>
+    /// Places several occurrences in one call (move with 'placements'). Every entry is validated before the first write; if one
+    /// is held by its relations, fails, or a later write moves an earlier one again, all of them go back to where they were.
+    /// </summary>
+    public static object MoveMany(SeContext context, OccurrencePlacement[]? placements, bool otherTargets = false)
+    {
+        if (otherTargets)
+        {
+            throw ToolException.InvalidArgument("'placements' replaces 'occurrence', 'delta', 'origin', 'angles' and 'matrix' of the call: put each in its own entry.");
+        }
+
+        if (placements is not { Length: > 0 })
+        {
+            throw ToolException.InvalidArgument("'placements' must hold at least one entry: {occurrence, matrix} or {occurrence, origin and/or angles}.");
+        }
+
+        var targets = new List<(Occurrence Occurrence, string Name, double[]? Matrix, double[]? Origin, double[]? Angles)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < placements.Length; i++)
+        {
+            string where = $"placements[{i}]";
+            OccurrencePlacement entry = placements[i]
+                ?? throw ToolException.InvalidArgument($"{where} must be an object with 'occurrence' and 'matrix', or 'origin' and/or 'angles'.");
+            Occurrence occurrence = Occurrence(context, entry.Occurrence, $"{where}.occurrence");
+            if (!seen.Add(entry.Occurrence))
+            {
+                throw ToolException.InvalidArgument($"{where}: '{entry.Occurrence}' appears twice; place each occurrence once.");
+            }
+
+            if (entry.Matrix is not null && (entry.Origin is not null || entry.Angles is not null))
+            {
+                throw ToolException.InvalidArgument($"{where}: give 'matrix', or 'origin' and/or 'angles', not both.");
+            }
+
+            if (entry.Matrix is null && entry.Origin is null && entry.Angles is null)
+            {
+                throw ToolException.InvalidArgument($"{where}: give 'matrix', or 'origin' and/or 'angles'.");
+            }
+
+            double[]? matrix = entry.Matrix is null ? null : Placement.FromMillimetres(entry.Matrix, $"{where}.matrix");
+            _ = Vector3(entry.Origin, $"{where}.origin");
+            _ = Vector3(entry.Angles, $"{where}.angles");
+            targets.Add((occurrence, occurrence.Name, matrix, entry.Origin, entry.Angles));
+        }
+
+        double[][] originals = [.. targets.Select(t => Placement.Of(t.Occurrence).Matrix)];
+        var placed = new List<double[]>();
+        int current = 0;
+        int written = 0;
+        try
+        {
+            for (; current < targets.Count; current++)
+            {
+                (Occurrence occurrence, _, double[]? matrix, double[]? origin, double[]? angles) = targets[current];
+                // The entry being written may already have moved others, and a failed write can leave it half moved: it is restored too.
+                written = current + 1;
+                Place(occurrence, null, origin, angles, matrix);
+                placed.Add(Placement.Of(occurrence).Matrix);
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (MatrixDiffers(Placement.Of(targets[i].Occurrence).Matrix, placed[i]))
+                {
+                    current = i;
+                    throw new ToolException("occurrence_held", $"'{targets[i].Name}' moved again when the later placements were written: its relations carry it along.",
+                        "Place it after the occurrences it is related to, or delete the relations (se_relations).");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ToolException || (ex is COMException com && !ComErrors.IsGone(com)))
+        {
+            string[] notRestored = RestorePlacements([.. targets.Take(written).Select(t => t.Occurrence)], originals);
+            if (ex is not ToolException tool)
+            {
+                throw;
+            }
+
+            string outcome = notRestored.Length == 0
+                ? $"None of the {targets.Count} occurrences was moved."
+                : $"Putting the others back failed for {string.Join(", ", notRestored)}: check their placement with se_assembly list.";
+            throw new ToolException(tool.Code, $"placements[{current}] ('{targets[current].Name}'): {tool.Message} {outcome}", tool.NextStep, tool);
+        }
+
+        var groundedBy = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        object[] rows = [.. targets.Select(t =>
+        {
+            AssemblyDocument assembly = t.Occurrence.TopLevelDocument;
+            string key = context.DocumentHandle((SolidEdgeDocument)assembly);
+            if (!groundedBy.TryGetValue(key, out HashSet<int>? grounded))
+            {
+                groundedBy[key] = grounded = GroundedIds(assembly);
+            }
+
+            return Describe(context, assembly, t.Occurrence, grounded);
+        })];
+        return new { placed = rows.Length, occurrences = rows };
+    }
+
+    /// <summary>Puts occurrences back to the matrices they had (last first); returns the names of those that did not return.</summary>
+    private static string[] RestorePlacements(Occurrence[] occurrences, double[][] originals)
+    {
+        var failed = new List<string>();
+        for (int i = occurrences.Length - 1; i >= 0; i--)
+        {
+            try
+            {
+                if (!TryWriteMatrix(occurrences[i], originals[i], originals[i]))
+                {
+                    failed.Add(occurrences[i].Name);
+                }
+            }
+            catch (COMException ex) when (!ComErrors.IsGone(ex))
+            {
+                failed.Add(occurrences[i].Name);
+            }
+        }
+
+        return [.. failed];
+    }
+
+    /// <summary>Writes the placement and checks it; if the occurrence is held, puts it back (the original) and throws.</summary>
+    private static void Place(Occurrence occurrence, double[]? delta, double[]? origin, double[]? angles, double[]? matrix)
+    {
+        if (matrix is not null)
+        {
+            if (!TryWriteMatrix(occurrence, matrix, Placement.Of(occurrence).Matrix))
+            {
+                throw Held(occurrence);
+            }
+
+            return;
+        }
+
         occurrence.GetTransform(out double x0, out double y0, out double z0, out double ax0, out double ay0, out double az0);
         double[] before = Placement.Of(occurrence).Matrix;
         double x = x0, y = y0, z = z0, ax = ax0, ay = ay0, az = az0;
@@ -198,7 +328,7 @@ public static partial class AssemblyService
         }
         else
         {
-            throw ToolException.InvalidArgument("'move' needs 'delta' [dx,dy,dz] or 'origin' [x,y,z] / 'angles' [ax,ay,az].");
+            throw ToolException.InvalidArgument("'move' needs 'delta' [dx,dy,dz], 'origin' [x,y,z] / 'angles' [ax,ay,az], 'matrix' (16 numbers) or 'placements'.");
         }
 
         occurrence.GetTransform(out double x1, out double y1, out double z1, out _, out _, out _);
@@ -210,9 +340,28 @@ public static partial class AssemblyService
             occurrence.PutTransform(x0, y0, z0, ax0, ay0, az0);
             throw Held(occurrence);
         }
-
-        return Placed(context, assembly, occurrence);
     }
+
+    /// <summary>
+    /// Writes a placement matrix (metres) and reads it back. If it did not take (relations hold the occurrence), the
+    /// <paramref name="original"/> matrix is written again and false is returned.
+    /// </summary>
+    private static bool TryWriteMatrix(Occurrence occurrence, double[] matrix, double[] original)
+    {
+        Array write = (double[])matrix.Clone();
+        occurrence.PutMatrix(ref write, true);
+        if (!MatrixDiffers(Placement.Of(occurrence).Matrix, matrix))
+        {
+            return true;
+        }
+
+        Array back = (double[])original.Clone();
+        occurrence.PutMatrix(ref back, true);
+        return false;
+    }
+
+    private static bool MatrixDiffers(double[] actual, double[] expected) =>
+        actual.Zip(expected, (a, b) => Math.Abs(a - b)).Max() > PlacementTolerance;
 
     /// <summary>Rotates an occurrence by an angle (degrees) about the axis through two points (mm, assembly).</summary>
     public static object Rotate(SeContext context, string? handle, double[]? axis, double? angle)
@@ -245,13 +394,8 @@ public static partial class AssemblyService
             return turned;
         }
 
-        Array matrix = expected;
-        occurrence.PutMatrix(ref matrix, true);
-        double[] actual = Placement.Of(occurrence).Matrix;
-        if (actual.Zip(expected, (a, b) => Math.Abs(a - b)).Max() > PlacementTolerance)
+        if (!TryWriteMatrix(occurrence, expected, start.Matrix))
         {
-            Array original = start.Matrix;
-            occurrence.PutMatrix(ref original, true);
             throw Held(occurrence);
         }
 
@@ -334,14 +478,72 @@ public static partial class AssemblyService
         return Describe(context, assembly, occurrence, GroundedIds(assembly));
     }
 
-    /// <summary>Removes the occurrence from the assembly (the file is not deleted).</summary>
-    public static object Delete(SeContext context, string? handle)
+    /// <summary>
+    /// Removes an occurrence, or a suppressed component (its 'suppressed' handle), from the assembly, or with
+    /// <paramref name="allSuppressed"/> every suppressed component (the files are not deleted).
+    /// </summary>
+    public static object Delete(SeContext context, string? handle, string? documentHandle = null, bool allSuppressed = false)
     {
+        if (allSuppressed)
+        {
+            return string.IsNullOrWhiteSpace(handle)
+                ? DeleteAllSuppressed(context, Assembly(context, documentHandle))
+                : throw ToolException.InvalidArgument("'allSuppressed' deletes every suppressed component of the assembly: leave 'occurrence' out.");
+        }
+
+        if (handle is not null && handle.StartsWith("suppressed:", StringComparison.Ordinal))
+        {
+            return DeleteSuppressed(context, handle);
+        }
+
         Occurrence occurrence = Occurrence(context, handle);
         string name = occurrence.Name;
         occurrence.Delete();
         context.Handles.Remove(handle!, "the occurrence was deleted");
         return new { deleted = name };
+    }
+
+    private static object DeleteSuppressed(SeContext context, string handle)
+    {
+        SuppressComponent component = context.Handles.Resolve<SuppressComponent>(handle, "occurrence");
+        AssemblyDocument assembly = context.GetDocument<AssemblyDocument>(context.Handles.GetScope(handle), "assembly");
+        int before = ReadSuppressed(assembly).Count;
+        string name = component.Name;
+        component.Delete();
+        context.Handles.Remove(handle, "the suppressed component was deleted");
+        int after = ReadSuppressed(assembly).Count;
+        return after == before - 1
+            ? new { deleted = name, suppressed = true }
+            : throw new ToolException("delete_failed", $"Solid Edge did not remove '{name}': the assembly still has {after} suppressed components (it had {before}).",
+                "Check the assembly with se_assembly 'list'.");
+    }
+
+    private static object DeleteAllSuppressed(SeContext context, AssemblyDocument assembly)
+    {
+        List<SuppressComponent> components = ReadSuppressed(assembly);
+        var deleted = new List<string>();
+        var failed = new List<string>();
+        foreach (SuppressComponent component in components)
+        {
+            string name = component.Name;
+            try
+            {
+                component.Delete();
+                deleted.Add(name);
+            }
+            catch (COMException ex) when (!ComErrors.IsGone(ex))
+            {
+                failed.Add($"{name} ({ex.Message})");
+            }
+        }
+
+        context.Handles.InvalidateScope(context.DocumentHandle((SolidEdgeDocument)assembly), "the suppressed components were deleted", "suppressed");
+        int remaining = ReadSuppressed(assembly).Count;
+        return remaining == 0 && failed.Count == 0
+            ? new { count = deleted.Count, names = deleted, remaining }
+            : throw new ToolException("delete_failed", $"{remaining} of {components.Count} suppressed components are still in the assembly"
+                + (failed.Count == 0 ? "." : $" ({string.Join("; ", failed)}).") + $" Deleted: {(deleted.Count == 0 ? "none" : string.Join(", ", deleted))}; a deletion cannot be undone.",
+                "Check the assembly with se_assembly 'list' and delete the rest by their 'suppressed' handles.");
     }
 
     /// <summary>
@@ -507,16 +709,22 @@ public static partial class AssemblyService
     /// </summary>
     internal static List<SuppressComponent> SuppressedComponents(AssemblyDocument assembly)
     {
-        object?[] args = [(int)AssemblyComponentTypeConstants.seAssemblyComponentTypeAll, 0, Array.Empty<SuppressComponent>()];
         try
         {
-            Late.CallByRef(assembly, "GetSuppressedComponents", args, 1, 2);
-            return args[2] is Array components ? components.OfType<SuppressComponent>().ToList() : [];
+            return ReadSuppressed(assembly);
         }
         catch (Exception ex) when (ex is COMException or TargetInvocationException or NullReferenceException && !ComErrors.IsGone(ex))
         {
             return [];
         }
+    }
+
+    /// <summary>The suppressed components, with a failed read thrown: the counts that check a deletion must not read an error as zero.</summary>
+    private static List<SuppressComponent> ReadSuppressed(AssemblyDocument assembly)
+    {
+        object?[] args = [(int)AssemblyComponentTypeConstants.seAssemblyComponentTypeAll, 0, Array.Empty<SuppressComponent>()];
+        Late.CallByRef(assembly, "GetSuppressedComponents", args, 1, 2);
+        return args[2] is Array components ? components.OfType<SuppressComponent>().ToList() : [];
     }
 
     /// <summary>Grounded occurrences. Grounding a suppressed occurrence does not allow reading its occurrence (0x80020005).</summary>
@@ -553,22 +761,28 @@ public static partial class AssemblyService
         return Describe(context, assembly, occurrence, GroundedIds(assembly));
     }
 
-    internal static Dictionary<string, object?> Describe(SeContext context, AssemblyDocument assembly, Occurrence occurrence, HashSet<int> grounded)
+    internal static Dictionary<string, object?> Describe(SeContext context, AssemblyDocument assembly, Occurrence occurrence, HashSet<int> grounded, bool matrix = false)
     {
         occurrence.GetTransform(out double x, out double y, out double z, out double ax, out double ay, out double az);
-        return new Dictionary<string, object?>
+        var description = new Dictionary<string, object?>
         {
             ["handle"] = context.Register(occurrence, "occurrence", (SolidEdgeDocument)assembly),
             ["name"] = occurrence.Name,
             ["file"] = occurrence.OccurrenceFileName,
             ["kind"] = occurrence.Subassembly ? "assembly" : KindOf(occurrence.OccurrenceFileName),
             ["origin"] = new[] { Geo.Mm(x), Geo.Mm(y), Geo.Mm(z) },
-            ["angles"] = new[] { Geo.R(Units.RadToDeg(ax)), Geo.R(Units.RadToDeg(ay)), Geo.R(Units.RadToDeg(az)) },
+            ["angles"] = new[] { Geo.Deg(ax), Geo.Deg(ay), Geo.Deg(az) },
             ["grounded"] = grounded.Contains(occurrence.OccurrenceID),
             ["status"] = StatusName(occurrence),
             ["visible"] = occurrence.Visible,
             ["active"] = IsActive(occurrence),
         };
+        if (matrix)
+        {
+            description["matrix"] = Placement.Of(occurrence).MatrixMm;
+        }
+
+        return description;
     }
 
     /// <summary>
@@ -603,17 +817,79 @@ public static partial class AssemblyService
         }
     }
 
-    private static void AddSubOccurrences(SubOccurrences? children, string parent, List<object> rows)
+    private static void PlanSubOccurrences(SubOccurrences? children, ListRow parent, List<ListRow> plan)
     {
         // An empty subassembly has no SubOccurrences collection (null).
         foreach (SubOccurrence child in children is null ? [] : Items<SubOccurrence>(children))
         {
-            string path = $"{parent}/{child.Name}";
-            rows.Add(new { name = path, file = child.SubOccurrenceFileName, kind = child.Subassembly ? "assembly" : KindOf(child.SubOccurrenceFileName), visible = child.Visible, nested = true });
-            if (child.Subassembly)
+            var row = new ListRow(child, parent, child.Subassembly);
+            plan.Add(row);
+            if (row.ChildIsAssembly)
             {
-                AddSubOccurrences(child.SubOccurrences, path, rows);
+                PlanSubOccurrences(child.SubOccurrences, row, plan);
             }
+        }
+    }
+
+    /// <summary>A row of 'list' that is described only if it falls in the page.</summary>
+    private sealed class ListRow
+    {
+        private string? _path;
+
+        public ListRow(Occurrence top) => Top = top;
+
+        public ListRow(SubOccurrence child, ListRow parent, bool isAssembly)
+        {
+            Child = child;
+            Parent = parent;
+            ChildIsAssembly = isAssembly;
+        }
+
+        public ListRow(SuppressComponent component) => Suppressed = component;
+
+        public Occurrence? Top { get; }
+
+        public SubOccurrence? Child { get; }
+
+        public bool ChildIsAssembly { get; }
+
+        public ListRow? Parent { get; }
+
+        public SuppressComponent? Suppressed { get; }
+
+        /// <summary>Name of the occurrence, or of a nested one with the names of its subassemblies (<c>sub.asm:1/pin.par:2</c>).</summary>
+        private string Path => _path ??= Top is not null ? Top.Name : $"{Parent!.Path}/{Child!.Name}";
+
+        public object Describe(SeContext context, AssemblyDocument assembly, HashSet<int> grounded, bool matrix)
+        {
+            if (Top is not null)
+            {
+                try
+                {
+                    return AssemblyService.Describe(context, assembly, Top, grounded, matrix);
+                }
+                catch (COMException ex) when (!ComErrors.IsGone(ex))
+                {
+                    return new { handle = context.Register(Top, "occurrence", (SolidEdgeDocument)assembly), name = Top.Name, available = false, error = ex.Message };
+                }
+            }
+
+            if (Child is not null)
+            {
+                string file = Child.SubOccurrenceFileName;
+                return new { name = Path, file, kind = ChildIsAssembly ? "assembly" : KindOf(file), visible = Child.Visible, nested = true };
+            }
+
+            SuppressComponent component = Suppressed!;
+            string componentFile = component.OccurrenceFileName;
+            return new
+            {
+                handle = context.Register(component, "suppressed", (SolidEdgeDocument)assembly),
+                name = component.Name,
+                file = componentFile,
+                kind = KindOf(componentFile),
+                suppressed = true,
+            };
         }
     }
 

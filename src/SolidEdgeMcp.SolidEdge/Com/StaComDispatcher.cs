@@ -54,6 +54,9 @@ public sealed class StaComDispatcher : IDisposable
         }
     }
 
+    /// <summary>Has the caller of the operation in progress given up waiting (time limit, dialog or cancellation)?</summary>
+    public bool CurrentAbandoned => _current?.Abandoned ?? false;
+
     public int Pending => _queue.Count;
 
     public bool IsOnDispatcherThread => Environment.CurrentManagedThreadId == _thread.ManagedThreadId;
@@ -77,7 +80,7 @@ public sealed class StaComDispatcher : IDisposable
                 open.Count > 0 ? AnswerDialog : "Check Solid Edge for an open dialog or a long computation, close it, and retry. 'se_session' with action 'status' shows when it is free.");
         }
 
-        var item = new WorkItem<T>(name, work, timeout, cancellationToken);
+        var item = new WorkItem<T>(name, work, timeout, cancellationToken) { Behind = current?.Name, Timing = OperationTiming.Current };
         _queue.Add(item, CancellationToken.None);
         var waited = Stopwatch.StartNew();
         string? dialogSeen = null;
@@ -88,6 +91,7 @@ public sealed class StaComDispatcher : IDisposable
             if (left <= TimeSpan.Zero)
             {
                 item.Abandon();
+                item.GiveUpWaiting();
                 IReadOnlyList<DialogInfo> open = OpenDialogs();
                 throw new ToolException(
                     "timeout",
@@ -113,6 +117,7 @@ public sealed class StaComDispatcher : IDisposable
                 else if (waited.Elapsed - dialogSince >= _dialogGrace)
                 {
                     item.Abandon();
+                    item.GiveUpWaiting();
                     throw new ToolException(
                         "dialog_open",
                         $"Solid Edge shows a dialog that waits for an answer, so '{name}' cannot finish: {key}.",
@@ -122,6 +127,7 @@ public sealed class StaComDispatcher : IDisposable
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 item.Abandon();
+                item.GiveUpWaiting();
                 throw;
             }
         }
@@ -213,7 +219,17 @@ public sealed class StaComDispatcher : IDisposable
 
     private abstract class WorkItem(string name, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        private readonly long _queuedAt = Stopwatch.GetTimestamp();
+
         public string Name { get; } = name;
+
+        /// <summary>The operation that was running when this one was queued.</summary>
+        public string? Behind { get; init; }
+
+        public OperationTiming? Timing { get; init; }
+
+        /// <summary>Set when the STA thread takes the item.</summary>
+        public volatile bool Started;
 
         public TimeSpan Timeout { get; } = timeout;
 
@@ -224,6 +240,22 @@ public sealed class StaComDispatcher : IDisposable
         public bool ShouldSkip => Abandoned || cancellationToken.IsCancellationRequested;
 
         public void Abandon() => Abandoned = true;
+
+        /// <summary>A call given up while it still waited: its wait is part of the timing.</summary>
+        public void GiveUpWaiting()
+        {
+            if (!Started)
+            {
+                Timing?.Waited(Stopwatch.GetElapsedTime(_queuedAt), Behind);
+            }
+        }
+
+        protected void MarkStarted()
+        {
+            Started = true;
+            Timing?.Started(Stopwatch.GetElapsedTime(_queuedAt), Behind);
+            OperationTiming.Current = Timing;
+        }
 
         public abstract void Execute();
 
@@ -238,16 +270,22 @@ public sealed class StaComDispatcher : IDisposable
         public override void Execute()
         {
             Stopwatch.Start();
+            MarkStarted();
             try
             {
-                Completion.TrySetResult(work());
+                // The timing is closed before the result is handed over: the caller logs it as soon as it continues.
+                T value = work();
+                Timing?.Finished();
+                Completion.TrySetResult(value);
             }
             catch (Exception ex)
             {
+                Timing?.Finished();
                 Completion.TrySetException(ex);
             }
             finally
             {
+                OperationTiming.Current = null;
                 Stopwatch.Stop();
             }
         }

@@ -13,7 +13,7 @@ Claude Desktop, Codex or any other MCP client.**
 ![Status: stable](https://img.shields.io/badge/status-stable-2EA043)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](#license)
 ![Siemens Solid Edge 2026](https://img.shields.io/badge/Siemens%20Solid%20Edge-2026-009999)
-![87 tools](https://img.shields.io/badge/tools-87-2F6FEB)
+![88 tools](https://img.shields.io/badge/tools-88-2F6FEB)
 
 [Quick start](#quick-start) · [Examples](docs/EXAMPLES.md) · [Tools](docs/TOOLS.md) · [Coverage](docs/COVERAGE.md) · [Limitations](docs/LIMITATIONS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
@@ -24,13 +24,13 @@ sketches, creating part and sheet metal features, building assemblies, making dr
 exporting, and managing closed files as Design Manager does. You stay in control and approve the
 changes. Nothing in it is tied to particular files or workflows.
 
-- Parts, sheet metal, assemblies, drawings, simulation, export and Design Manager with 87 tools, plus a generic layer
+- Parts, sheet metal, assemblies, drawings, simulation, export and Design Manager with 88 tools, plus a generic layer
   for the rest of the Solid Edge API.
 - Each modelling operation is measured. If it fails or has no effect, it is undone and the error explains why and what
   to do next.
 - Files are opened and saved only inside the folders you allow, and tools that can change anything are flagged so your
   MCP client asks for your approval.
-- 136 acceptance scripts run against real Solid Edge and compare the results with values computed in advance.
+- 137 acceptance scripts run against real Solid Edge and compare the results with values computed in advance.
 
 > [!NOTE]
 > Stable version (1.0.6), tested with Solid Edge **2026 Foundation** and **Community Edition 2026** on Windows 11 x64
@@ -204,7 +204,7 @@ se_physical   {"density":7850}                       → 100 000 mm³ (100 · 50
 
 ## Tools
 
-87 tools, grouped by area. [What each one does](docs/TOOLS.md).
+88 tools, grouped by area. [What each one does](docs/TOOLS.md).
 
 | Area | Tools |
 |---|---|
@@ -220,7 +220,7 @@ se_physical   {"density":7850}                       → 100 000 mm³ (100 · 50
 | **Drawings** | `se_drawing` `se_drawing_view` `se_dimension` `se_annotation` `se_sheet_content` |
 | **Export, publishing and printing** | `se_export` `se_publish` `se_print` |
 | **Programs installed with Solid Edge** | `se_design_manager` |
-| **Full API access** | `se_com_describe` `se_com_get` `se_com_set` `se_com_invoke` `se_com_items` `se_com_constants` `se_command` |
+| **Full API access** | `se_com_describe` `se_com_get` `se_com_set` `se_com_invoke` `se_com_items` `se_com_batch` `se_com_constants` `se_command` |
 
 Workflow prompts: `model_part`, `part_from_template`, `manufacturing_drawing` and `welded_frame`
 ([details](docs/TOOLS.md#prompts)).
@@ -243,7 +243,8 @@ Full example in [config/policy.example.json](config/policy.example.json). `se_se
 effective folders and the configuration warnings.
 
 Logs go to `%LocalAppData%\SolidEdgeMcp\logs` (one UTF-8 file per day; each operation with its
-`op#`, time and result size). Standard output is reserved for the MCP protocol. When a packaged
+`op#`, time with its queue, connect and work split, and result size; every line with the process id).
+Standard output is reserved for the MCP protocol. When a packaged
 client such as Claude Desktop starts the server, Windows keeps what the server writes under
 `%LocalAppData%` in that client's own folder, for Claude Desktop
 `%LocalAppData%\Packages\Claude_<id>\LocalCache\Local\SolidEdgeMcp` (logs, interop and work files);
@@ -257,7 +258,7 @@ client such as Claude Desktop starts the server, Windows keeps what the server w
   the folder.
 - **Generic layer behind approval.** `se_com_*` also filters arguments that look like paths or go to
   file methods, but it can do anything the API allows. For that reason, the tools that write
-  (`se_com_set`, `se_com_invoke`, `se_command`…) are announced as destructive, so the client asks for
+  (`se_com_set`, `se_com_invoke`, `se_com_batch`, `se_command`…) are announced as destructive, so the client asks for
   approval.
 - **Documents are data.** Text read from documents (names, properties, notes) is treated as
   information, never as instructions.

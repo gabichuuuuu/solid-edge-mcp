@@ -536,7 +536,7 @@ public static partial class SketchService
                     center = P(x, y),
                     radius = Geo.Mm(ellipse.MajorRadius),
                     minorRadius = Geo.Mm(ellipse.MinorRadius),
-                    angle = Geo.R(Units.RadToDeg(ellipse.RotationAngle)),
+                    angle = Geo.Deg(ellipse.RotationAngle),
                 };
             }
 
@@ -824,9 +824,9 @@ public static partial class SketchService
             : (x / length, y / length);
     }
 
-    private static double Num(string type, double value) => type == "angle" ? Geo.R(Units.RadToDeg(value)) : Geo.Mm(value);
+    private static double Num(string type, double value) => type == "angle" ? Geo.Deg(value) : Geo.Mm(value);
 
     private static string Format(string type, double value) => type == "angle"
-        ? $"{Geo.R(Units.RadToDeg(value)).ToString(CultureInfo.InvariantCulture)} deg"
+        ? $"{Geo.Deg(value).ToString(CultureInfo.InvariantCulture)} deg"
         : $"{Geo.Mm(value).ToString(CultureInfo.InvariantCulture)} mm";
 }

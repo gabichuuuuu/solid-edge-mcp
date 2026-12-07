@@ -26,7 +26,7 @@ solid-edge-mcp/
 ├── tests/
 │   ├── SolidEdgeMcp.Core.Tests/   unit tests, no Solid Edge
 │   ├── SolidEdgeMcp.Server.Tests/ tool registration and arguments, no Solid Edge
-│   └── SolidEdgeMcp.Acceptance/   MCP client, run.ps1 and scripts A01 to A136 against real Solid Edge
+│   └── SolidEdgeMcp.Acceptance/   MCP client, run.ps1 and scripts A01 to A141 against real Solid Edge
 ├── scripts/                       generate-interop.ps1, dump-api.ps1, package.ps1, update-docs.ps1
 ├── plugin/                        Claude Code plugin: manifest and launcher (start.cmd, install.ps1, bridge.ps1)
 ├── .claude-plugin/                marketplace.json, the marketplace of the plugin
@@ -41,7 +41,7 @@ solid-edge-mcp/
 ### Acceptance suite
 
 Tools are validated against real Solid Edge with `tests/SolidEdgeMcp.Acceptance`: scripts of MCP
-calls (`A01` to `A136`, listed in [VALIDATION.md](VALIDATION.md)) with expected volumes, measurements
+calls (`A01` to `A141`, listed in [VALIDATION.md](VALIDATION.md)) with expected volumes, measurements
 and errors written in advance. Each script creates and closes its documents without saving:
 
 ```powershell

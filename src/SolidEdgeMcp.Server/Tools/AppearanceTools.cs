@@ -17,24 +17,22 @@ public sealed class AppearanceTools(ToolRunner runner)
 {
     [McpServerTool(Name = "se_appearance", Title = "Colours and face styles", Destructive = true, OpenWorld = false)]
     [Description("""
-        Colours of parts, sheet metal and assemblies, through the face styles of the document. Colours are '#RRGGBB' with an opacity from 0 (transparent) to 1 (opaque).
-        list (styles of the document with their colour and opacity; filter = text in the name) | create (name + color [+ opacity]) | delete (name; refused while in use) |
-        get (targets: the style each one has) | apply (targets + style = a style name, or color [+ opacity]: a style named after the colour, created if missing) | reset (targets: remove their own style).
-        targets: a part or sheet metal document (its body; the default is the active document), body, faces (se_geometry faces), features (se_feature_tree) or assembly occurrences (se_assembly list; the style must exist in the assembly).
+        Colours of parts, sheet metal and assemblies, through the face styles of the document.
+        list (styles with their colour and opacity) | create | delete (refused while in use) | get (the style of each target) | apply (an existing style, or a colour: a style named after the colour is created if missing) | reset (removes the targets' own style).
         A target without a style of its own (null) shows the one of its feature, body or part. A feature style replaces the face styles of its faces; Solid Edge cannot remove a feature style through the API (apply another one).
         Example: {"action":"apply","targets":["face:12"],"color":"#FF8000"}.
         """)]
     public Task<CallToolResult> Appearance(
         AppearanceAction action,
-        [Description("Handles to read, colour or reset (see above). Default: the body of the active part.")] string[]? targets = null,
+        [Description("get, apply, reset: a part or sheet metal document (its body), a body, faces (se_geometry), features (se_feature_tree) or assembly occurrences (se_assembly list; the style must exist in the assembly). Default: the body of the active part.")] string[]? targets = null,
         [Description("apply: name of an existing style (see list).")] string? style = null,
-        [Description("create/apply: colour '#RRGGBB', e.g. '#FF8000'.")] string? color = null,
-        [Description("create/apply with color: 0 (transparent) to 1 (opaque, default).")] double? opacity = null,
-        [Description("create/delete: style name.")] string? name = null,
+        [Description("create, apply: colour '#RRGGBB', e.g. '#FF8000'.")] string? color = null,
+        [Description("create, apply with color: opacity from 0 (transparent) to 1 (opaque, default).")] double? opacity = null,
+        [Description("create, delete: style name.")] string? name = null,
         [Description("list: text contained in the style name.")] string? filter = null,
         int offset = 0,
         int limit = 100,
-        [Description("Document handle; default: the active document.")] string? document = null,
+        string? document = null,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_appearance";

@@ -14,7 +14,7 @@ namespace SolidEdgeMcp.Server.Tools;
 public sealed class ServerTools(ToolRunner runner, ServerPolicy policy, PathGuard guard, AppPaths paths)
 {
     [McpServerTool(Name = "se_server_info", Title = "Server information", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Server version, license, allowed folders for files, work folder, limits, configuration warnings and the Solid Edge installation (version, folders, language, Parasolid version). Does not need Solid Edge running.")]
+    [Description("Server version, licence, allowed folders for files, work folder, limits, configuration warnings and the Solid Edge installation (version, folders, language, Parasolid version). Does not need Solid Edge.")]
     public Task<CallToolResult> ServerInfo() =>
         runner.RunLocalAsync("se_server_info", "info", () => Task.FromResult<object?>(new
         {

@@ -18,6 +18,9 @@ public sealed class FileLoggerProvider : ILoggerProvider
     private readonly object _gate = new();
     private readonly LogLevel _minimum;
 
+    // Several server processes append to the same daily file: the id tells their lines apart.
+    private static readonly string ProcessId = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+
     public FileLoggerProvider(string directory, LogLevel minimum)
     {
         _directory = directory;
@@ -37,6 +40,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
         var line = new StringBuilder()
             .Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture))
             .Append(' ').Append(level.ToString().ToUpperInvariant()[..4])
+            .Append(" [pid ").Append(ProcessId).Append(']')
             .Append(' ').Append(category[(category.LastIndexOf('.') + 1)..])
             .Append(": ").Append(message);
         if (exception is not null)

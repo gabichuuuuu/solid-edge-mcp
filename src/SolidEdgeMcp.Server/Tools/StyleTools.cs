@@ -19,32 +19,30 @@ public sealed class StyleTools(ToolRunner runner)
     [McpServerTool(Name = "se_styles", Title = "Document styles", Destructive = true, OpenWorld = false)]
     [Description("""
         Styles of a document, as in its Styles dialog. types (the style types the document has, how many and the active one) |
-        list (type; filter, offset, limit) | get (type, name: every property and its value) | set (type, name, property, value; returns the previous value) |
-        activate (type, name: the style new elements take; for view, the style of the window) | add (type, name, basedOn default the active one) |
-        remove (type, name; not the active one) | import (type, from = handle of another open document; replace = true overwrites styles with the same name) |
-        lights (name of a view style: its 8 lights with colour, intensity and direction [theta, phi] in degrees) | set_light (name, light 1-8; color '#RRGGBB' or intensity 0-1 (a grey light), direction).
-        Types: dimension, text, character, line, fill, hatch, dash, drawing_view, table, frame (drafts); view and face (parts, sheet metal, assemblies).
+        list | get (every property and its value) | set (returns the previous value) | activate (the style new elements take; for view, the style of the window) | add | remove (not the active one) | import (from another open document) |
+        lights (the 8 lights of a view style: colour, intensity and direction [theta, phi] in degrees) | set_light.
+        Types: drafts have dimension, text, character, line, fill, hatch, dash, drawing_view, table and frame; parts, sheet metal and assemblies have view and face.
         Values are in API units: lengths in metres (a 3.5 mm text height is 0.0035), angles in radians; colours '#RRGGBB'; enumerations by name or its end (e.g. 'gradient').
         Styles are saved with the document and every element that uses one changes with it: change the person's styles only when asked.
         Example: {"action":"set","type":"dimension","name":"ISO","property":"Height","value":0.005}.
         """)]
     public Task<CallToolResult> Styles(
         StyleAction action,
-        [Description("Style type (not needed for 'types').")] StyleType? type = null,
-        [Description("Style name as listed.")] string? name = null,
-        [Description("For set: property name as given by get.")] string? property = null,
-        [Description("For set: new value (number in API units, text, true/false, '#RRGGBB', enumeration name).")] JsonElement? value = null,
-        [Description("For add: style to copy; default the active one.")] string? basedOn = null,
-        [Description("For import: handle of the open document to copy the styles from.")] string? from = null,
-        [Description("For import: overwrite the styles that have the same name.")] bool replace = false,
-        [Description("For list: text contained in the name.")] string? filter = null,
-        [Description("For set_light: light number 1-8.")] int? light = null,
-        [Description("For set_light: colour '#RRGGBB'.")] string? color = null,
-        [Description("For set_light: grey light 0-1 (instead of color).")] double? intensity = null,
-        [Description("For set_light: [theta, phi] in degrees.")] double[]? direction = null,
-        [Description("Document handle; default: active document.")] string? document = null,
+        [Description("Style type; not needed for types, lights and set_light.")] StyleType? type = null,
+        [Description("Style name as listed. lights, set_light: a view style.")] string? name = null,
+        [Description("set: property name as given by get.")] string? property = null,
+        [Description("set: new value (number in API units, text, true/false, '#RRGGBB', enumeration name).")] JsonElement? value = null,
+        [Description("add: style to copy; default the active one.")] string? basedOn = null,
+        [Description("import: handle of the open document to copy the styles from.")] string? from = null,
+        [Description("import: overwrite the styles that have the same name.")] bool replace = false,
+        [Description("list: text contained in the name.")] string? filter = null,
+        [Description("set_light: light number 1-8.")] int? light = null,
+        [Description("set_light: colour '#RRGGBB'.")] string? color = null,
+        [Description("set_light: grey light 0-1 (instead of color).")] double? intensity = null,
+        [Description("set_light: [theta, phi] in degrees.")] double[]? direction = null,
+        string? document = null,
         int offset = 0,
-        [Description("For list: maximum number of styles (default 100).")] int limit = 100,
+        [Description("list: maximum number of styles.")] int limit = 100,
         CancellationToken cancellationToken = default)
     {
         const string tool = "se_styles";

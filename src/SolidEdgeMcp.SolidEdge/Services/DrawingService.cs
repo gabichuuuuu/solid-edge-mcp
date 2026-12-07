@@ -211,7 +211,7 @@ public static partial class DrawingService
             document = DocumentHandle(context, draft),
             sheet = sheet.Name,
             size = SizeMm(sheet),
-            views = ViewsOf(sheet).Select(view => DescribeView(context, draft, view)).ToList(),
+            views = ViewsOf(sheet).Select(view => DescribeView(context, draft, view, inSheetList: true)).ToList(),
             cuttingPlanes = ViewsOf(sheet).SelectMany(CuttingPlanesOf).Select(plane => DescribeCuttingPlane(context, draft, plane)).ToList(),
         };
     }
@@ -625,15 +625,15 @@ public static partial class DrawingService
         view.GetRotationAngle(out double current);
         if (Math.Abs(Math.IEEERemainder(current - Units.DegToRad(degrees), 2 * Math.PI)) > 1e-6)
         {
-            throw new ToolException("view_failed", $"Solid Edge turned the view to {Geo.R(Units.RadToDeg(current))} degrees instead of {Geo.R(degrees)}.",
+            throw new ToolException("view_failed", $"Solid Edge turned the view to {Geo.Deg(current)} degrees instead of {Geo.R(degrees)}.",
                 "Turn it in View Properties.");
         }
 
         return new
         {
             view = DescribeView(context, draft, view),
-            angle = Geo.R(Units.RadToDeg(current)),
-            previous = Geo.R(Units.RadToDeg(previous)),
+            angle = Geo.Deg(current),
+            previous = Geo.Deg(previous),
             note = SheetNote(view),
         };
     }
@@ -862,9 +862,14 @@ public static partial class DrawingService
         return null;
     }
 
-    private static object DescribeView(SeContext context, DraftDocument draft, DrawingView view)
+    /// <summary>
+    /// A view as the tools show it. In the list of a sheet (<paramref name="inSheetList"/>) the sheet is the one of the header and
+    /// <c>upToDate</c> is given only when false.
+    /// </summary>
+    private static object DescribeView(SeContext context, DraftDocument draft, DrawingView view, bool inSheetList = false)
     {
         Box box = BoxOf(view);
+        bool upToDate = view.IsUpToDate;
         string? model = LinkOf(view) is { } link ? System.IO.Path.GetFileName(link.FileName) : null;
         return new
         {
@@ -875,9 +880,9 @@ public static partial class DrawingService
             scale = Geo.R(view.ScaleFactor),
             center = new[] { Geo.Mm(box.CentreX), Geo.Mm(box.CentreY) },
             size = new[] { Geo.Mm(box.Width), Geo.Mm(box.Height) },
-            sheet = (view.Parent as Sheet)?.Name,
+            sheet = inSheetList ? null : (view.Parent as Sheet)?.Name,
             model,
-            upToDate = view.IsUpToDate,
+            upToDate = inSheetList && upToDate ? (bool?)null : upToDate,
         };
     }
 

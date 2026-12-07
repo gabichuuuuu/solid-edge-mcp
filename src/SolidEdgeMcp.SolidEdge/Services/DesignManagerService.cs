@@ -60,39 +60,47 @@ public static class DesignManagerService
     /// <summary>Statuses whose documents Solid Edge keeps read-only: their links do not change.</summary>
     private static readonly string[] LockedStatuses = ["released", "baselined", "obsolete"];
 
-    /// <summary>Every document a file refers to, at every level, with its status, revision and document number.</summary>
+    /// <summary>
+    /// Every document a file refers to, at every level, with its status, revision and document number. Rows are depth-first, so
+    /// a row's parent always comes before it: <c>parent</c> is the index of the parent's row, absent when the top document
+    /// itself refers to the file. <c>file</c> is relative to <c>root</c> (the folder of the top document, written with '/')
+    /// when it is inside it, a full path otherwise. A document that several others refer to is listed under each, but its own
+    /// links only once, under the first.
+    /// </summary>
     public static object Links(SeContext context, string? path)
     {
-        string top = Existing(context, path, "path");
+        string top = Existing(context.Paths, path, "path");
+        string root = Path.GetDirectoryName(top)!;
         return WithDesignManager(manager =>
         {
             var rows = new List<LinkRow>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { top };
-            void Walk(string file, int level)
+            void Walk(string file, int level, int? parent)
             {
                 foreach (object link in LinkedDocuments(manager, file))
                 {
                     string child = FullName(link);
                     bool exists = File.Exists(child);
-                    rows.Add(new LinkRow(child, file, level, exists, exists ? StatusOf(link) : null, Text(link, "Revision"), Text(link, "DocNum")));
+                    rows.Add(new LinkRow(RelativeTo(root, child), parent, level, exists, exists ? StatusOf(link) : null, Text(link, "Revision"), Text(link, "DocNum")));
                     if (seen.Add(child) && exists && level < 32 && rows.Count < MaxFiles)
                     {
-                        Walk(child, level + 1);
+                        Walk(child, level + 1, rows.Count - 1);
                     }
                 }
             }
 
-            Walk(top, 1);
+            Walk(top, 1, null);
             object document = Open(manager, top);
             return new
             {
                 document = top,
+                root,
                 status = StatusOf(document),
                 revision = Text(document, "Revision"),
                 documentNumber = Text(document, "DocNum"),
                 count = rows.Count,
                 missing = rows.Count(r => !r.Exists),
-                links = rows.Select(r => new { file = r.File, parent = r.Parent, level = r.Level, exists = r.Exists, status = r.Status, revision = r.Revision, documentNumber = r.DocumentNumber }),
+                links = rows.Select(r => new { file = r.File, parent = r.Parent, level = r.Level, exists = r.Exists ? (bool?)null : false, status = r.Status, revision = r.Revision, documentNumber = r.DocumentNumber }),
             };
         });
     }
@@ -104,48 +112,13 @@ public static class DesignManagerService
     /// </summary>
     public static object Act(SeContext context, DesignManagerAction action, string? path, string[]? files, string[]? to, string[]? folders, bool subfolders)
     {
-        int code = action switch
+        (int code, string top, string[] sources, int topIndex, string[] targets) = PlanAct(context.Paths, action, path, files, to);
+        if (code == MoveAction)
         {
-            DesignManagerAction.Rename => RenameAction,
-            DesignManagerAction.Copy => CopyAction,
-            DesignManagerAction.Replace => ReplaceAction,
-            DesignManagerAction.Move => MoveAction,
-            DesignManagerAction.Revise => ReviseAction,
-            DesignManagerAction.Release => ReleaseAction,
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
-        };
-        string top = Existing(context, path, "path");
-        if (files is not { Length: > 0 })
-        {
-            throw ToolException.InvalidArgument($"{ArgumentNames.Snake(action)} needs 'files' (files of the set of 'path').");
-        }
-
-        if (code != ReleaseAction && (to is null || to.Length != files.Length))
-        {
-            throw ToolException.InvalidArgument($"{ArgumentNames.Snake(action)} needs 'to': one {(code == ReplaceAction ? "existing file" : code == MoveAction ? "folder or new path" : "new name or path")} for each file, in the same order.");
-        }
-
-        string[] sources = [.. files.Select(f => Existing(context, Resolve(Path.GetDirectoryName(top)!, f), "files"))];
-        if (sources.Distinct(StringComparer.OrdinalIgnoreCase).Count() != sources.Length)
-        {
-            throw ToolException.InvalidArgument("'files' names the same file twice.");
-        }
-
-        // Copy takes the top document with the files it refers to, as the rows of Design Manager's window: the copy of the top
-        // uses the copies and the original keeps the originals (verified in Solid Edge 2026 with a drawing and its part).
-        int topIndex = Array.FindIndex(sources, s => Same(s, top));
-        if (topIndex >= 0 && code != CopyAction)
-        {
-            throw ToolException.InvalidArgument($"'{Path.GetFileName(top)}' is the top document of the set: Design Manager {ArgumentNames.Snake(action)}s the files it refers to.",
-                code == ReleaseAction
-                    ? "Release it with action 'status' and status 'released'."
-                    : "Give as 'path' a document that uses it (e.g. its drawing); only copy takes the top document itself, with its files.");
-        }
-
-        string[] targets = code == ReleaseAction ? sources : [.. sources.Select((s, i) => Target(context, code, s, to![i]))];
-        if (code != ReleaseAction && targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Length)
-        {
-            throw ToolException.InvalidArgument("'to' gives the same file twice.");
+            foreach (string target in targets)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            }
         }
 
         return WithDesignManager(manager =>
@@ -295,13 +268,108 @@ public static class DesignManagerService
         });
     }
 
+    private static int ActionCode(DesignManagerAction action) => action switch
+    {
+        DesignManagerAction.Rename => RenameAction,
+        DesignManagerAction.Copy => CopyAction,
+        DesignManagerAction.Replace => ReplaceAction,
+        DesignManagerAction.Move => MoveAction,
+        DesignManagerAction.Revise => ReviseAction,
+        DesignManagerAction.Release => ReleaseAction,
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
+    };
+
     /// <summary>
-    /// Points the links of closed documents at other files (Design Manager's Replace and Redefine Links): one document
-    /// (<paramref name="path"/>) or every document of <paramref name="folders"/> that refers to the files. A folder in
-    /// <paramref name="files"/> with a folder in <paramref name="to"/> moves every link under the first to the same name under
-    /// the second, where that file exists.
+    /// What <see cref="Act"/> works out from its arguments before it opens Design Manager: the top document, the files of the set
+    /// and where each goes. Needs no Solid Edge, so <see cref="Precheck"/> runs it too. Creates nothing on disk.
     /// </summary>
-    public static object Relink(SeContext context, string? path, string[]? folders, bool subfolders, string[]? files, string[]? to)
+    internal static (int Code, string Top, string[] Sources, int TopIndex, string[] Targets) PlanAct(
+        PathGuard paths, DesignManagerAction action, string? path, string[]? files, string[]? to)
+    {
+        int code = ActionCode(action);
+        string top = Existing(paths, path, "path");
+        if (files is not { Length: > 0 })
+        {
+            throw ToolException.InvalidArgument($"{ArgumentNames.Snake(action)} needs 'files' (files of the set of 'path').");
+        }
+
+        if (code != ReleaseAction && (to is null || to.Length != files.Length))
+        {
+            throw ToolException.InvalidArgument($"{ArgumentNames.Snake(action)} needs 'to': one {(code == ReplaceAction ? "existing file" : code == MoveAction ? "folder or new path" : "new name or path")} for each file, in the same order.");
+        }
+
+        string[] sources = [.. files.Select(f => Existing(paths, Resolve(Path.GetDirectoryName(top)!, f), "files"))];
+        if (sources.Distinct(StringComparer.OrdinalIgnoreCase).Count() != sources.Length)
+        {
+            throw ToolException.InvalidArgument("'files' names the same file twice.");
+        }
+
+        // Copy takes the top document with the files it refers to, as the rows of Design Manager's window: the copy of the top
+        // uses the copies and the original keeps the originals (verified in Solid Edge 2026 with a drawing and its part).
+        int topIndex = Array.FindIndex(sources, s => Same(s, top));
+        if (topIndex >= 0 && code != CopyAction)
+        {
+            throw ToolException.InvalidArgument($"'{Path.GetFileName(top)}' is the top document of the set: Design Manager {ArgumentNames.Snake(action)}s the files it refers to.",
+                code == ReleaseAction
+                    ? "Release it with action 'status' and status 'released'."
+                    : "Give as 'path' a document that uses it (e.g. its drawing); only copy takes the top document itself, with its files.");
+        }
+
+        string[] targets = code == ReleaseAction ? sources : [.. sources.Select((s, i) => Target(paths, code, s, to![i]))];
+        if (code != ReleaseAction && targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != targets.Length)
+        {
+            throw ToolException.InvalidArgument("'to' gives the same file twice.");
+        }
+
+        return (code, top, sources, topIndex, targets);
+    }
+
+    /// <summary>
+    /// Checks the arguments that need no Solid Edge (the shape of the call, that the paths are allowed and that the files exist),
+    /// so a refused call fails at once instead of after Solid Edge starts. Same checks as the action makes, in the same order.
+    /// </summary>
+    public static void Precheck(PathGuard paths, DesignManagerAction action, string? path, string[]? files, string[]? to,
+        string[]? folders)
+    {
+        switch (action)
+        {
+            case DesignManagerAction.Links:
+                Existing(paths, path, "path");
+                break;
+            case DesignManagerAction.Status:
+                if (files is not { Length: > 0 })
+                {
+                    throw ToolException.InvalidArgument("status needs 'files' (the files to change).");
+                }
+
+                foreach (string file in files)
+                {
+                    Existing(paths, file, "files");
+                }
+
+                break;
+            case DesignManagerAction.Relink:
+                RelinkPairs(paths, path, folders, files, to);
+                break;
+            case DesignManagerAction.BrokenLinks or DesignManagerAction.Duplicates:
+                Roots(paths, folders, null);
+                break;
+            default:
+                PlanAct(paths, action, path, files, to);
+                if (action is DesignManagerAction.Rename or DesignManagerAction.Move && folders is { Length: > 0 })
+                {
+                    Roots(paths, folders, null);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The pairs of a relink (linked file or folder, existing file or folder to use instead), after checking the shape of the call and
+    /// that the document or the folders are allowed and exist. Needs no Solid Edge.
+    /// </summary>
+    internal static List<(string From, string To, bool Folder)> RelinkPairs(PathGuard paths, string? path, string[]? folders, string[]? files, string[]? to)
     {
         if (files is not { Length: > 0 } || to is null || to.Length != files.Length)
         {
@@ -313,25 +381,53 @@ public static class DesignManagerService
             throw ToolException.InvalidArgument("relink needs 'path' (one document) or 'folders' (the documents to look through).");
         }
 
-        List<string> documents = string.IsNullOrWhiteSpace(path) ? Documents(context, folders, null, subfolders) : [Existing(context, path, "path")];
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Roots(paths, folders, null);
+        }
+        else
+        {
+            Existing(paths, path, "path");
+        }
+
+        // With 'path', a relative name is resolved against its folder, as 'links' lists it (a bare name is a file next to the
+        // document); with 'folders' only, a bare name matches by file name in any folder.
+        string? baseFolder = string.IsNullOrWhiteSpace(path) ? null : Path.GetDirectoryName(Path.GetFullPath(path));
+        string Linked(string file) => baseFolder is not null && !Path.IsPathRooted(file)
+            ? Path.GetFullPath(Path.Combine(baseFolder, file))
+            : file;
 
         var pairs = new List<(string From, string To, bool Folder)>();
         for (int i = 0; i < files.Length; i++)
         {
-            string newPath = context.Paths.Check(to[i], "to");
+            string newPath = paths.Check(to[i], "to");
             if (Directory.Exists(newPath))
             {
-                pairs.Add((files[i].TrimEnd('\\', '/'), newPath.TrimEnd('\\', '/'), true));
+                pairs.Add((Linked(files[i]).TrimEnd('\\', '/'), newPath.TrimEnd('\\', '/'), true));
             }
             else if (File.Exists(newPath))
             {
-                pairs.Add((files[i], newPath, false));
+                pairs.Add((Linked(files[i]), newPath, false));
             }
             else
             {
                 throw ToolException.NotFound($"'{newPath}' does not exist.", "'to' takes existing files (or a folder holding the new files).");
             }
         }
+
+        return pairs;
+    }
+
+    /// <summary>
+    /// Points the links of closed documents at other files (Design Manager's Replace and Redefine Links): one document
+    /// (<paramref name="path"/>) or every document of <paramref name="folders"/> that refers to the files. A folder in
+    /// <paramref name="files"/> with a folder in <paramref name="to"/> moves every link under the first to the same name under
+    /// the second, where that file exists.
+    /// </summary>
+    public static object Relink(SeContext context, string? path, string[]? folders, bool subfolders, string[]? files, string[]? to)
+    {
+        List<(string From, string To, bool Folder)> pairs = RelinkPairs(context.Paths, path, folders, files, to);
+        List<string> documents = string.IsNullOrWhiteSpace(path) ? Documents(context.Paths, folders, null, subfolders) : [Existing(context.Paths, path, "path")];
 
         return WithDesignManager(manager =>
         {
@@ -393,7 +489,7 @@ public static class DesignManagerService
     /// <summary>The documents of the folders with links to files that do not exist (Design Manager's Find Broken Links).</summary>
     public static object BrokenLinks(SeContext context, string[]? folders, bool subfolders)
     {
-        List<string> documents = Documents(context, folders, null, subfolders);
+        List<string> documents = Documents(context.Paths, folders, null, subfolders);
         return WithDesignManager(manager =>
         {
             var broken = new List<object>();
@@ -419,7 +515,7 @@ public static class DesignManagerService
     /// </summary>
     public static object Duplicates(SeContext context, string[]? folders, bool subfolders)
     {
-        List<string> documents = Documents(context, folders, null, subfolders);
+        List<string> documents = Documents(context.Paths, folders, null, subfolders);
         var ids = new List<(string File, string? Id)>();
         foreach (string document in documents)
         {
@@ -452,7 +548,7 @@ public static class DesignManagerService
     /// <summary>The files each Solid Edge document of the folders refers to, read without opening the documents in Solid Edge.</summary>
     internal static LinkScan LinksIn(SeContext context, IEnumerable<string> folders, bool subfolders)
     {
-        List<string> documents = Documents(context, [.. folders], null, subfolders);
+        List<string> documents = Documents(context.Paths, [.. folders], null, subfolders);
         return WithDesignManager(manager =>
         {
             var links = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -476,7 +572,7 @@ public static class DesignManagerService
     /// <summary>The links of each document read, the documents that could not be read, and whether there were more than were read.</summary>
     internal sealed record LinkScan(Dictionary<string, List<string>> Links, List<string> Skipped, bool Truncated);
 
-    private sealed record LinkRow(string File, string Parent, int Level, bool Exists, string? Status, string? Revision, string? DocumentNumber);
+    private sealed record LinkRow(string File, int? Parent, int Level, bool Exists, string? Status, string? Revision, string? DocumentNumber);
 
     private static T WithDesignManager<T>(Func<object, T> work)
     {
@@ -596,7 +692,7 @@ public static class DesignManagerService
     {
         IEnumerable<string> defaults = [Path.GetDirectoryName(top)!, .. sources.Select(s => Path.GetDirectoryName(s)!)];
         var users = new List<(string, string)>();
-        foreach (string document in Documents(context, folders, defaults, subfolders))
+        foreach (string document in Documents(context.Paths, folders, defaults, subfolders))
         {
             if (set.Any(s => Same(s, document)) || sources.Any(s => Same(s, document)))
             {
@@ -631,10 +727,10 @@ public static class DesignManagerService
         }
     }
 
-    /// <summary>The Solid Edge documents of the folders (allowed folders only).</summary>
-    private static List<string> Documents(SeContext context, string[]? folders, IEnumerable<string>? defaults, bool subfolders)
+    /// <summary>The folders to look through: <paramref name="folders"/> (allowed folders that exist) or else <paramref name="defaults"/>.</summary>
+    private static string[] Roots(PathGuard paths, string[]? folders, IEnumerable<string>? defaults)
     {
-        string[] roots = folders is { Length: > 0 } ? [.. folders.Select(f => context.Paths.Check(f, "folders"))]
+        string[] roots = folders is { Length: > 0 } ? [.. folders.Select(f => paths.Check(f, "folders"))]
             : defaults is not null ? [.. defaults.Distinct(StringComparer.OrdinalIgnoreCase)]
             : throw ToolException.InvalidArgument("'folders' is required: the folders to look through.");
         if (roots.FirstOrDefault(r => !Directory.Exists(r)) is { } missing)
@@ -642,6 +738,13 @@ public static class DesignManagerService
             throw ToolException.NotFound($"The folder does not exist: '{missing}'.");
         }
 
+        return roots;
+    }
+
+    /// <summary>The Solid Edge documents of the folders (allowed folders only).</summary>
+    private static List<string> Documents(PathGuard paths, string[]? folders, IEnumerable<string>? defaults, bool subfolders)
+    {
+        string[] roots = Roots(paths, folders, defaults);
         var option = subfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
         return [.. roots.SelectMany(r => DocumentPatterns.SelectMany(p => Directory.EnumerateFiles(r, p, option)))
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxFiles)];
@@ -681,7 +784,7 @@ public static class DesignManagerService
     }
 
     /// <summary>The new file for a source: a name or path (rename, copy, revise), an existing file (replace) or a folder (move).</summary>
-    private static string Target(SeContext context, int code, string source, string to)
+    private static string Target(PathGuard paths, int code, string source, string to)
     {
         if (string.IsNullOrWhiteSpace(to))
         {
@@ -692,7 +795,7 @@ public static class DesignManagerService
         string target = code == MoveAction && (Directory.Exists(Resolve(folder, to)) || !IsDocument(to))
             ? Path.Combine(Resolve(folder, to), Path.GetFileName(source))
             : Resolve(folder, to, Path.GetExtension(source));
-        target = context.Paths.Check(target, "to");
+        target = paths.Check(target, "to");
         if (code != ReplaceAction && !Same(Path.GetExtension(target), Path.GetExtension(source)))
         {
             throw ToolException.InvalidArgument($"'{Path.GetFileName(target)}' is another type of document: the new file of '{Path.GetFileName(source)}' keeps its type.",
@@ -720,11 +823,6 @@ public static class DesignManagerService
             throw new ToolException("file_exists", $"'{target}' already exists.", "Give a new name.");
         }
 
-        if (code == MoveAction)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        }
-
         return target;
     }
 
@@ -740,9 +838,9 @@ public static class DesignManagerService
     private static bool Matches(string linked, string from) =>
         Path.IsPathRooted(from) ? Same(linked, from) : Same(Path.GetFileName(linked), from);
 
-    private static string Existing(SeContext context, string? path, string argument)
+    private static string Existing(PathGuard paths, string? path, string argument)
     {
-        string file = context.Paths.Check(path ?? throw ToolException.InvalidArgument($"'{argument}' is required."), argument);
+        string file = paths.Check(path ?? throw ToolException.InvalidArgument($"'{argument}' is required."), argument);
         return File.Exists(file) ? file : throw ToolException.NotFound($"The file does not exist: '{file}'.");
     }
 
@@ -754,6 +852,13 @@ public static class DesignManagerService
     {
         string full = Path.IsPathRooted(name) ? name : Path.Combine(folder, name);
         return extension is not null && !IsDocument(full) ? full + extension : full;
+    }
+
+    /// <summary>The path of <paramref name="file"/> from <paramref name="folder"/> with '/' when it is inside it, otherwise the full path.</summary>
+    internal static string RelativeTo(string folder, string file)
+    {
+        string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+        return file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? file[prefix.Length..].Replace('\\', '/') : file;
     }
 
     private static bool IsDocument(string path) => DocumentExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);

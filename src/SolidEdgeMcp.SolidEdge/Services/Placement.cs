@@ -37,6 +37,65 @@ public sealed class Placement
     /// <summary>Copy of the 16 values, in the order of <c>GetMatrix</c>/<c>PutMatrix</c>.</summary>
     public double[] Matrix => (double[])_m.Clone();
 
+    /// <summary>The matrix as the tools show it and take it: elements 12-14 (the translation) in mm, the rest unitless.</summary>
+    public double[] MatrixMm => ToMillimetres(_m);
+
+    /// <summary>The tool form of an API matrix (metres): translation in mm, every value rounded, no negative zero.</summary>
+    internal static double[] ToMillimetres(double[] metres) =>
+        [.. metres.Select((v, i) => (i is >= 12 and <= 14 ? Geo.Mm(v) : Geo.R(v)) + 0.0)];
+
+    /// <summary>
+    /// The API matrix (metres) for a matrix given to a tool: 16 numbers in the layout of <see cref="MatrixMm"/> (translation in mm).
+    /// It must be a proper rotation with no scale or mirror; values typed with a few decimals are accepted (rows within 1e-4 of
+    /// unit length and of each other's perpendicular) and made exactly orthonormal, so what is written can be checked.
+    /// </summary>
+    internal static double[] FromMillimetres(double[]? values, string name = "matrix")
+    {
+        const string layout = "16 numbers by rows: rows 0-2 the X, Y and Z axes of the part in the assembly (unit vectors, 4th value 0), row 3 the origin in mm and 1 (as list with matrices true returns it).";
+        if (values is not { Length: 16 } || !values.All(double.IsFinite))
+        {
+            throw ToolException.InvalidArgument($"'{name}' must be {layout}");
+        }
+
+        if (new[] { 3, 7, 11 }.Any(i => Math.Abs(values[i]) > 1e-6) || Math.Abs(values[15] - 1) > 1e-6)
+        {
+            throw ToolException.InvalidArgument($"'{name}' has a projective part: its 4th column must be 0, 0, 0, 1. It must be {layout}");
+        }
+
+        double[] x = [values[0], values[1], values[2]];
+        double[] y = [values[4], values[5], values[6]];
+        double[] z = [values[8], values[9], values[10]];
+        if (new[] { x, y, z }.Any(a => Math.Abs(Geo.Length(a) - 1) > 1e-4)
+            || Math.Abs(Dot(x, y)) > 1e-4 || Math.Abs(Dot(x, z)) > 1e-4 || Math.Abs(Dot(y, z)) > 1e-4)
+        {
+            throw ToolException.InvalidArgument($"The rotation of '{name}' is not a rotation (axes of unit length, perpendicular to each other): a scale or a skew is not a placement.",
+                $"It must be {layout}");
+        }
+
+        double[] cross = [(x[1] * y[2]) - (x[2] * y[1]), (x[2] * y[0]) - (x[0] * y[2]), (x[0] * y[1]) - (x[1] * y[0])];
+        if (Dot(cross, z) <= 0)
+        {
+            throw ToolException.InvalidArgument($"The rotation of '{name}' is a mirror image (left-handed axes), which is not a placement.",
+                "Use right-handed axes: the Z row must be the cross product of the X and Y rows.");
+        }
+
+        double[] ex = Scaled(x, 1 / Geo.Length(x));
+        double[] yy = [y[0] - (Dot(y, ex) * ex[0]), y[1] - (Dot(y, ex) * ex[1]), y[2] - (Dot(y, ex) * ex[2])];
+        double[] ey = Scaled(yy, 1 / Geo.Length(yy));
+        double[] ez = [(ex[1] * ey[2]) - (ex[2] * ey[1]), (ex[2] * ey[0]) - (ex[0] * ey[2]), (ex[0] * ey[1]) - (ex[1] * ey[0])];
+        return
+        [
+            ex[0], ex[1], ex[2], 0,
+            ey[0], ey[1], ey[2], 0,
+            ez[0], ez[1], ez[2], 0,
+            Units.MmToM(values[12]), Units.MmToM(values[13]), Units.MmToM(values[14]), 1,
+        ];
+    }
+
+    private static double Dot(double[] a, double[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
+
+    private static double[] Scaled(double[] a, double factor) => [a[0] * factor, a[1] * factor, a[2] * factor];
+
     public double[] Origin => [_m[12], _m[13], _m[14]];
 
     public double[] XAxis => [_m[0], _m[1], _m[2]];

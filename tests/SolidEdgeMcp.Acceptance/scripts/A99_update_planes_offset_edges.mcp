@@ -119,21 +119,21 @@ se_documents {"action":"close","document":"{{q.handle}}","saveChanges":false}
 # 4) Hide and show one edge of the front view of the block (100 x 30 seen from the front: 4 visible edges), then clear
 @dr = se_documents {"action":"new","kind":"draft"}
 @fv = se_drawing {"action":"base_view","path":"{{work}}\\runs\\a99_{{run}}\\src.par","orientation":"front","position":[200,200],"scale":1}
-@d0 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}"}
+@d0 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}","detail":"full"}
 ?= d0.edges.Visible 4
 @he = se_drawing_view {"action":"hide_edges","view":"{{fv.view.handle}}","points":[50,0,30]}
 ?= he.edges[0].drawn false
 ?= he.edges[0].kind line
-@d1 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}"}
+@d1 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}","detail":"full"}
 ?= d1.edges.Visible 3
 @se = se_drawing_view {"action":"show_edges","view":"{{fv.view.handle}}","points":[50,0,30]}
 ?= se.edges[0].drawn true
 se_drawing_view {"action":"hide_edges","view":"{{fv.view.handle}}","points":[0,0,15,100,0,15]}
-@d2 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}"}
+@d2 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}","detail":"full"}
 ?= d2.edges.Visible 2
 @ce = se_drawing_view {"action":"clear_edges","view":"{{fv.view.handle}}"}
 ?= ce.cleared 3
-@d3 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}"}
+@d3 = se_drawing_view {"action":"display","view":"{{fv.view.handle}}","detail":"full"}
 ?= d3.edges.Visible 4
 ! [not_found] se_drawing_view {"action":"hide_edges","view":"{{fv.view.handle}}","points":[50,0,100]}
 ! [invalid_argument] se_drawing_view {"action":"hide_edges","view":"{{fv.view.handle}}"}

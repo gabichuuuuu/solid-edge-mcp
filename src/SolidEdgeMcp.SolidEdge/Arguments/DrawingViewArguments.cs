@@ -38,3 +38,9 @@ public enum BreakShape
     LongBreak,
     ShortCurvedBreak,
 }
+
+public enum DisplayDetail
+{
+    Summary,
+    Full,
+}

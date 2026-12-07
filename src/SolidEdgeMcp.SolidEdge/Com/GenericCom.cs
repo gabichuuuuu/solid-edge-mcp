@@ -65,7 +65,6 @@ public static class GenericCom
             total = members.Count,
             offset,
             members = members.Skip(Math.Max(0, offset)).Take(take).ToList(),
-            units = "COM level: lengths in metres, angles in radians; collections start at 1.",
         };
     }
 
@@ -418,7 +417,7 @@ public static class GenericCom
             case PropertyInfo property:
                 ParameterInfo[] index = property.GetIndexParameters();
                 string indexText = index.Length == 0 ? "" : $"[{string.Join(", ", index.Select(FormatParameter))}]";
-                string access = property.CanWrite ? "get/set" : "get";
+                string access = property.CanWrite ? "rw" : "r";
                 return $"P {TypeName(property.PropertyType)} {property.Name}{indexText} {{{access}}}";
             case MethodInfo method:
                 return $"M {TypeName(method.ReturnType)} {method.Name}({string.Join(", ", method.GetParameters().Select(FormatParameter))})";

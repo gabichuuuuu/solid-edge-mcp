@@ -1,0 +1,163 @@
+# A139: cells, rows and columns of a table of your own and of a parts list (se_sheet_content): cells in one call with one update and a summary result, a bad index that changes nothing, parts list cells written as overrides that survive an update and are dropped again, rows hidden, shown, added and deleted, the property text of a parts list column. Assembly of a block 40 x 20 x 10, a block 30 x 30 x 10 and two pins 10 x 10 x 50.
+se_session {"action":"connect"}
+@p1 = se_documents {"action":"new","kind":"part"}
+se_primitive {"shape":"box","center":[0,0,0],"size":[40,20],"depth":10}
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a139_{{run}}\\pa.par"}
+se_documents {"action":"close","document":"{{p1.handle}}","saveChanges":false}
+@p2 = se_documents {"action":"new","kind":"part"}
+se_primitive {"shape":"box","center":[0,0,0],"size":[30,30],"depth":10}
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a139_{{run}}\\pb.par"}
+se_documents {"action":"close","document":"{{p2.handle}}","saveChanges":false}
+@p3 = se_documents {"action":"new","kind":"part"}
+se_primitive {"shape":"box","center":[0,0,0],"size":[10,10],"depth":50}
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a139_{{run}}\\pc.par"}
+se_documents {"action":"close","document":"{{p3.handle}}","saveChanges":false}
+@a = se_documents {"action":"new","kind":"assembly"}
+se_assembly {"action":"insert","path":"{{work}}\\runs\\a139_{{run}}\\pa.par"}
+se_assembly {"action":"insert","path":"{{work}}\\runs\\a139_{{run}}\\pb.par","origin":[100,0,0]}
+se_assembly {"action":"insert","path":"{{work}}\\runs\\a139_{{run}}\\pc.par","origin":[200,0,0]}
+se_assembly {"action":"insert","path":"{{work}}\\runs\\a139_{{run}}\\pc.par","origin":[300,0,0]}
+se_documents {"action":"save_as","path":"{{work}}\\runs\\a139_{{run}}\\a139.asm"}
+se_documents {"action":"close","document":"{{a.handle}}","saveChanges":false}
+@d = se_documents {"action":"new","kind":"draft"}
+# A table of your own: four rows, three columns
+@t = se_sheet_content {"action":"table","columns":["A","B","C"],"rows":["1|a|x","2|b|y","3|c|z","4|d|w"],"widths":[20,30,30],"position":[20,280]}
+# Three cells in one call: the result has the cells and the handle with its counts, not the table
+@c = se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":2,"text":"alpha"},{"row":3,"column":3,"text":"gamma"},{"row":4,"column":1,"text":"D"}]}
+?= c.table.handle {{t.table.handle}}
+?= c.table.rowCount 4
+?= c.table.columnCount 3
+?! c.table.rows
+?= c.cells[0].text alpha
+?= c.cells[1].row 3
+?= c.cells[2].column 1
+?! c.cells[0].overridden
+@l = se_sheet_content {"action":"list"}
+?= l.tables[0].rows[0] 1|alpha|x
+?= l.tables[0].rows[2] 3|c|gamma
+?= l.tables[0].rows[3] D|d|w
+# One cell with detail full: the whole table comes back
+@cf = se_sheet_content {"action":"cell","table":"{{t.table.handle}}","row":2,"column":3,"text":"beta","detail":"full"}
+?= cf.table.rows[1] 2|b|beta
+?= cf.cells[0].text beta
+# A bad index among valid ones: nothing is written
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":1,"text":"ZZ"},{"row":9,"column":1,"text":"no"}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":1,"text":"ZZ"},{"row":1,"column":4,"text":"no"}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":1,"text":"ZZ"},{"row":1,"column":1,"text":"again"}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","row":1,"column":1,"text":"ZZ","cells":[{"row":2,"column":1,"text":"no"}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":1,"text":"ZZ","restore":true}]}
+@l2 = se_sheet_content {"action":"list"}
+?= l2.tables[0].rows[0] 1|alpha|x
+# Rows 2 and 3 hidden: the table gets shorter and keeps its rows
+@h = se_sheet_content {"action":"hide_rows","table":"{{t.table.handle}}","numbers":[2,3]}
+?= h.rows[0].row 2
+?= h.rows[1].hidden true
+?= h.table.rowCount 4
+@hr = se_com_get {"target":"{{t.table.handle}}","member":"Rows"}
+@hi = se_com_invoke {"target":"{{hr.value.handle}}","method":"Item","arguments":[3]}
+@hv = se_com_get {"target":"{{hi.result.handle}}","member":"HideRow"}
+?= hv.value true
+@l3 = se_sheet_content {"action":"list"}
+?= l3.tables[0].size[1] 19.3 1
+@h2 = se_sheet_content {"action":"hide_rows","table":"{{t.table.handle}}","numbers":[2,3],"hidden":false}
+?= h2.rows[0].hidden false
+@l4 = se_sheet_content {"action":"list"}
+?= l4.tables[0].size[1] {{t.table.size[1]}}
+! [invalid_argument] se_sheet_content {"action":"hide_rows","table":"{{t.table.handle}}","numbers":[1,9]}
+! [invalid_argument] se_sheet_content {"action":"hide_rows","table":"{{t.table.handle}}","numbers":[2,2]}
+! [invalid_argument] se_sheet_content {"action":"hide_rows","table":"{{t.table.handle}}"}
+# A row added, then rows 2 and 5 deleted
+@r = se_sheet_content {"action":"rows","table":"{{t.table.handle}}","rows":["5|e|v"]}
+?= r.added.first 5
+?= r.added.count 1
+?= r.table.rowCount 5
+@dr = se_sheet_content {"action":"delete_rows","table":"{{t.table.handle}}","numbers":[2,5]}
+?= dr.table.rowCount 3
+?= dr.deleted[0] 2
+?= dr.deleted[1] 5
+@l5 = se_sheet_content {"action":"list"}
+?= l5.tables[0].rows[0] 1|alpha|x
+?= l5.tables[0].rows[1] 3|c|gamma
+?= l5.tables[0].rows[2] D|d|w
+# An empty cell: in a row added to a table of your own, and a cell cleared with an empty text
+@re = se_sheet_content {"action":"rows","table":"{{t.table.handle}}","rows":["E||f"]}
+?= re.added.first 4
+@ce = se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":4,"column":1,"text":""},{"row":4,"column":3,"text":"g"}]}
+?= ce.cells[0].text
+@le = se_sheet_content {"action":"list"}
+?= le.tables[0].rows[3] ||g
+se_sheet_content {"action":"delete_rows","table":"{{t.table.handle}}","numbers":[4]}
+! [invalid_argument] se_sheet_content {"action":"delete_rows","table":"{{t.table.handle}}","numbers":[4]}
+! [invalid_argument] se_sheet_content {"action":"column","table":"{{t.table.handle}}","column":1,"propertyText":"%{Quantity|G}"}
+# A parts list of the assembly: Quantity and File Name columns, rows pa, pb, pc (2)
+@v = se_drawing {"action":"base_view","path":"{{work}}\\runs\\a139_{{run}}\\a139.asm","orientation":"front","scale":0.2,"position":[200,200]}
+@pl = se_drawing {"action":"parts_list","view":"{{v.view.handle}}","balloons":false,"columns":["Quantity","File Name (no extension)"]}
+?= pl.count 3
+# Cells written with the override protocol: both stay after another update
+@pc = se_sheet_content {"action":"cell","table":"{{pl.handle}}","cells":[{"row":2,"column":2,"text":"RENAMED"},{"row":3,"column":1,"text":"9"}]}
+?= pc.cells[0].text RENAMED
+?= pc.cells[0].overridden true
+?= pc.table.handle {{pl.handle}}
+?= pc.table.rowCount 3
+?= pc.table.columnCount 2
+@pu = se_com_invoke {"target":"{{pl.handle}}","method":"Update","arguments":[]}
+@tb = se_drawing {"action":"tables"}
+?= tb.tables[0].rows[0] ["1","pa"]
+?= tb.tables[0].rows[1] ["1","RENAMED"]
+?= tb.tables[0].rows[2] ["9","pc"]
+# The same cell written again while it is an override, then dropped: the model value is back
+@pc2 = se_sheet_content {"action":"cell","table":"{{pl.handle}}","row":2,"column":2,"text":"AGAIN"}
+?= pc2.cells[0].text AGAIN
+@pr = se_sheet_content {"action":"cell","table":"{{pl.handle}}","cells":[{"row":2,"column":2,"restore":true},{"row":3,"column":1,"restore":true}]}
+?= pr.cells[0].text pb
+?= pr.cells[1].text 2
+?= pr.cells[0].overridden false
+@tb2 = se_drawing {"action":"tables"}
+?= tb2.tables[0].rows[1] ["1","pb"]
+?= tb2.tables[0].rows[2] ["2","pc"]
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{pl.handle}}","cells":[{"row":1,"column":3,"text":"hidden column"}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{pl.handle}}","cells":[{"row":1,"column":1,"text":"x","restore":true}]}
+! [invalid_argument] se_sheet_content {"action":"cell","table":"{{t.table.handle}}","cells":[{"row":1,"column":1,"restore":true}]}
+# detail full on a parts list: its own description
+@pf = se_sheet_content {"action":"cell","table":"{{pl.handle}}","row":1,"column":1,"text":"3","detail":"full"}
+?= pf.table.count 3
+?= pf.table.handle {{pl.handle}}
+se_sheet_content {"action":"cell","table":"{{pl.handle}}","cells":[{"row":1,"column":1,"restore":true}]}
+# Row 1 of the parts list hidden: it keeps counting and stays hidden after an update
+@ph = se_sheet_content {"action":"hide_rows","table":"{{pl.handle}}","numbers":[1]}
+?= ph.rows[0].hidden true
+@pr1 = se_com_get {"target":"{{pl.handle}}","member":"Rows"}
+@pi = se_com_invoke {"target":"{{pr1.value.handle}}","method":"Item","arguments":[1]}
+@pv = se_com_get {"target":"{{pi.result.handle}}","member":"HideRow"}
+?= pv.value true
+?= ph.table.rowCount 3
+se_sheet_content {"action":"hide_rows","table":"{{pl.handle}}","numbers":[1],"hidden":false}
+# A row that comes from the model cannot be deleted; a row added to the list can
+! [invalid_argument] se_sheet_content {"action":"delete_rows","table":"{{pl.handle}}","numbers":[1]}
+@pa = se_sheet_content {"action":"rows","table":"{{pl.handle}}","rows":["|EXTRA"]}
+?= pa.added.first 4
+?= pa.table.rowCount 4
+@tb3 = se_drawing {"action":"tables"}
+?= tb3.tables[0].count 4
+?~ tb3.tables[0].rows[3] EXTRA
+@pd = se_sheet_content {"action":"delete_rows","table":"{{pl.handle}}","numbers":[4]}
+?= pd.table.rowCount 3
+@tb4 = se_drawing {"action":"tables"}
+?= tb4.tables[0].count 3
+# The property text of a column decides what its cells show
+@col = se_sheet_content {"action":"column","table":"{{pl.handle}}","column":2,"propertyText":"%{File Name|G}"}
+?~ col.column.previous File Name (no extension)|G}
+?~ col.column.header File Name (no extension)
+@tb5 = se_drawing {"action":"tables"}
+?= tb5.tables[0].rows[0] ["1","pa.par"]
+se_sheet_content {"action":"column","table":"{{pl.handle}}","column":2,"propertyText":"{{col.column.previous}}"}
+@tb6 = se_drawing {"action":"tables"}
+?= tb6.tables[0].rows[0] ["1","pa"]
+! [invalid_argument] se_sheet_content {"action":"column","table":"{{pl.handle}}","column":3,"propertyText":"%{File Name|G}"}
+! [invalid_argument] se_sheet_content {"action":"column","table":"{{pl.handle}}","column":1}
+# Other tables and a wrong handle
+! [handle_wrong_type] se_sheet_content {"action":"cell","table":"{{v.view.handle}}","row":1,"column":1,"text":"x"}
+! [invalid_argument] se_sheet_content {"action":"cell","row":1,"column":1,"text":"x"}
+se_sheet_content {"action":"delete","item":"{{t.table.handle}}"}
+se_documents {"action":"close","document":"{{d.handle}}","saveChanges":false}

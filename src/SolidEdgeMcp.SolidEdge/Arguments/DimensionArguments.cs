@@ -11,6 +11,8 @@ public enum DimensionAction
     Tracker,
     AlignmentSet,
     Arrange,
+    Place,
+    Delete,
 }
 
 public enum DimensionTolerance

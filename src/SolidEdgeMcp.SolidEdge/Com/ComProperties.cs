@@ -33,18 +33,21 @@ public static class ComProperties
     /// <summary>Every readable scalar property as a value ready for JSON; the ones Solid Edge does not give are listed apart.</summary>
     public static (Dictionary<string, object?> Values, List<string> ReadOnly, List<string> Unreadable) ReadAll(object target, Type iface)
     {
+        IReadOnlyList<PropertyInfo> all = Scalars(iface);
+        (Dictionary<string, object?> values, List<string> unreadable) = ReadMany(target, all);
+        return (values, [.. all.Where(p => !p.CanWrite && values.ContainsKey(p.Name)).Select(p => p.Name)], unreadable);
+    }
+
+    /// <summary>The given properties as values ready for JSON; the ones Solid Edge does not give are listed apart.</summary>
+    public static (Dictionary<string, object?> Values, List<string> Unreadable) ReadMany(object target, IEnumerable<PropertyInfo> properties)
+    {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var readOnly = new List<string>();
         var unreadable = new List<string>();
-        foreach (PropertyInfo property in Scalars(iface))
+        foreach (PropertyInfo property in properties)
         {
             try
             {
                 values[property.Name] = Format(property, Late.Get(target, property.Name));
-                if (!property.CanWrite)
-                {
-                    readOnly.Add(property.Name);
-                }
             }
             catch (Exception ex) when (Late.IsMemberFailure(ex) && !ComErrors.IsDisconnected(ex))
             {
@@ -52,7 +55,7 @@ public static class ComProperties
             }
         }
 
-        return (values, readOnly, unreadable);
+        return (values, unreadable);
     }
 
     public static object? Read(object target, PropertyInfo property) => Format(property, Late.Get(target, property.Name));
@@ -60,7 +63,33 @@ public static class ComProperties
     /// <summary>Sets a property and reads it back; the value must stay as given (a colour, enumeration or number within 1e-9).</summary>
     public static (object? Previous, object? Value) Set(SeContext context, object target, PropertyInfo property, JsonElement value, string owner)
     {
+        (object? previous, object? current, _) = SetCore(context, target, property, value, owner, skipIfEqual: false);
+        return (previous, current);
+    }
+
+    /// <summary>
+    /// Like <see cref="Set"/>, but writes nothing when the property already reads as the requested value (text compared
+    /// exactly): <c>Unchanged</c> is then true. Only for properties that report what they hold.
+    /// </summary>
+    public static (object? Previous, object? Value, bool Unchanged) SetUnlessEqual(SeContext context, object target, PropertyInfo property, JsonElement value, string owner) =>
+        SetCore(context, target, property, value, owner, skipIfEqual: true);
+
+    private static (object? Previous, object? Value, bool Unchanged) SetCore(SeContext context, object target, PropertyInfo property, JsonElement value, string owner, bool skipIfEqual)
+    {
         object? previous = TryRead(target, property);
+        if (skipIfEqual)
+        {
+            if (!property.CanWrite)
+            {
+                throw new ToolException("read_only_property", $"'{property.Name}' of {owner} is read-only.");
+            }
+
+            if (previous is not null && Equal(previous, Format(property, Convert(context, property, value))))
+            {
+                return (previous, previous, true);
+            }
+        }
+
         object? written = Write(context, target, property, value, owner);
         object? current = Read(target, property);
         if (!Same(current, written))
@@ -69,7 +98,7 @@ public static class ComProperties
                 "The value may be out of range, or the property may depend on another one.");
         }
 
-        return (previous, current);
+        return (previous, current, false);
     }
 
     /// <summary>
@@ -182,11 +211,11 @@ public static class ComProperties
                 : System.Convert.ToInt64(raw, CultureInfo.InvariantCulture),
         int color when IsColor(property) => Rgb.HexOfColorRef(color),
         double d => double.IsFinite(d) ? d : d.ToString(CultureInfo.InvariantCulture),
-        float f => float.IsFinite(f) ? (double)f : f.ToString(CultureInfo.InvariantCulture),
+        float f => float.IsFinite(f) ? double.Parse(f.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : f.ToString(CultureInfo.InvariantCulture),
         _ => raw,
     };
 
-    private static bool Same(object? a, object? b) => (a, b) switch
+    internal static bool Same(object? a, object? b) => (a, b) switch
     {
         (null, null) => true,
         (string x, string y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase),
@@ -195,6 +224,9 @@ public static class ComProperties
             Math.Abs(System.Convert.ToDouble(a, CultureInfo.InvariantCulture) - System.Convert.ToDouble(b, CultureInfo.InvariantCulture)) <= 1e-6,
         _ => Equals(a, b),
     };
+
+    /// <summary>As <see cref="Same"/>, but text must match exactly: a change of case is a change.</summary>
+    internal static bool Equal(object? a, object? b) => (a, b) is (string x, string y) ? string.Equals(x, y, StringComparison.Ordinal) : Same(a, b);
 
     private static bool IsNumber(object value) => value is int or short or long or byte or uint or ushort or double or float;
 

@@ -16,9 +16,14 @@ se_documents {"action":"close","document":"{{p.handle}}","saveChanges":false}
 ?~ t.table.rows[1] B|Holes added|2026-10-13
 ?= t.table.sheet Sheet1
 @c = se_sheet_content {"action":"cell","table":"{{t.table.handle}}","row":2,"column":2,"text":"Holes moved"}
-?~ c.table.rows[1] B|Holes moved|2026-10-13
-@r = se_sheet_content {"action":"rows","table":"{{t.table.handle}}","rows":["C|Chamfers|2026-10-14"]}
+?~ c.cells[0].text Holes moved
+?= c.table.handle {{t.table.handle}}
+?= c.table.rowCount 2
+?! c.table.rows
+@r = se_sheet_content {"action":"rows","table":"{{t.table.handle}}","rows":["C|Chamfers|2026-10-14"],"detail":"full"}
 ?~ r.table.rows[2] C|Chamfers|2026-10-14
+?= r.added.first 3
+?~ r.table.rows[1] B|Holes moved|2026-10-13
 # Default position: 20 mm inside the upper-left corner of the sheet (420 high: y = 400)
 @t2 = se_sheet_content {"action":"table","columns":["NOTE"],"rows":["Break sharp edges"]}
 ?= t2.table.position[0] 20
