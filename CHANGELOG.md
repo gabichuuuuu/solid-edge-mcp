@@ -6,6 +6,12 @@ Relevant changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+Fewer calls, smaller results and faster drawing views, measured first on the server logs: typed actions for what was
+done through the generic API one call at a time, `se_com_batch` for dependent chains, compact results and numbers,
+shorter tool descriptions, and a fix for a property write that ended Solid Edge.
+
 ### Added
 
 - A license notice: the server writes to its log at start-up, and `se_server_info` returns in `license`, that use in
@@ -67,6 +73,7 @@ Relevant changes to this project are recorded here. The format follows
 
 ### Changed
 
+- MCP SDK (`ModelContextProtocol`) 2.4.1 and the test packages updated (xunit.v3 4.0.4, xunit.runner.visualstudio 4.0.2).
 - Tool descriptions without repetition: `tools/list` is 257,615 characters for 88 tools, against 284,748 for the 87 tools
   of 1.0.6 (-10 %, with `se_com_batch` and the new parameters included). The tool descriptions sum 73,018 characters
   instead of 109,090 in 1.0.6 (-33 %; the longest is 1,755) and the parameter descriptions 80,447 instead of 70,145,
